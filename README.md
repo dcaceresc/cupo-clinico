@@ -4,18 +4,18 @@ Agenda ambulatoria para el desafío «No-show, cupos que no se pierden». El con
 
 ## Ejecutar
 
-Con Node.js 22.12 o superior:
+Usa Node.js 22.23.4 o superior y pnpm 12.29.0.
 
 ```sh
-npm ci
-npm run dev
-npm test
-npm run build
+pnpm install --frozen-lockfile
+pnpm run dev
+pnpm test
+pnpm run build
 ```
 
-Abre la URL indicada por Astro. `npm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
+Abre la URL indicada por Astro. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
 
-Para presentar sin conexión, ejecuta `npm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
+Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 
 ## Mostrar la demo
 
@@ -44,7 +44,7 @@ Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. 
 
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. Conecta una base de Upstash Redis y configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión. La URL publicada queda pendiente de desplegar con una cuenta de Vercel y sus variables.
+Importa esta carpeta como proyecto **Astro**. El comando de compilación es `pnpm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. Conecta una base de Upstash Redis y configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión. La URL publicada queda pendiente de desplegar con una cuenta de Vercel y sus variables.
 
 ## Fuera de alcance y validación
 
