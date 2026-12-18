@@ -15,6 +15,8 @@
     "pnpm": ">=12.29.0 <13"
   },
   "dependencies": {
-    "astro": "7.4.13"
+    "@scalar/api-reference": "^1.88.2",
+    "@scalar/astro": "^0.4.50",
+    "astro": "7.5.2"
   }
 }

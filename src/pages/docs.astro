@@ -1,3 +1,9 @@
+---
+import { ScalarComponent } from '@scalar/astro'
+import { readFile } from 'node:fs/promises'
+
+const spec = JSON.parse(await readFile('public/openapi.json', 'utf8'))
+---
 <!doctype html>
 <html lang="es">
   <head>
@@ -8,7 +14,8 @@
       .docs-header { display: flex; gap: 1rem; flex-wrap: wrap; padding: 0.8rem 1.2rem; background: #221c39; font: 600 0.875rem system-ui; }
       .docs-header a { color: #fff; }
       body { margin: 0; }
-      #docs-status { padding: 0.8rem 1.2rem; font: 0.875rem system-ui; }
+      #api-summary { padding: 1rem; font: 1rem system-ui; }
+      #api-summary pre { overflow: auto; }
     </style>
   </head>
   <body>
@@ -16,21 +23,39 @@
       <a href="/">Volver a la agenda</a>
       <a href="/openapi.json">OpenAPI JSON</a>
     </nav>
-    <p id="docs-status" role="status">Cargando documentación interactiva…</p>
-    <noscript>Activa JavaScript para abrir Scalar o consulta el archivo OpenAPI JSON.</noscript>
-    <main id="api-reference"></main>
-    <script is:inline type="module">
-      const status = document.getElementById('docs-status')
-      try {
-        const { createApiReference } = await import('https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.72.1/esm.js')
-        createApiReference('#api-reference', {
-          url: '/openapi.json',
-          servers: [{ url: window.location.origin, description: 'Servidor actual' }],
-          telemetry: false,
+    <section id="api-summary">
+      <h1>{spec.info.title}</h1>
+      <p><a href="/api/agenda">GET /api/agenda</a> · {spec.paths['/api/agenda'].get.summary}</p>
+      <details>
+        <summary>POST /api/agenda · {spec.paths['/api/agenda'].post.summary}</summary>
+        <p>{spec.paths['/api/agenda'].post.description}</p>
+        {Object.values(spec.paths['/api/agenda'].post.requestBody.content['application/json'].examples).map((example) => (
+          <article>
+            <h2>{example.summary}</h2>
+            <pre>{JSON.stringify(example.value, null, 2)}</pre>
+          </article>
+        ))}
+      </details>
+    </section>
+    <ScalarComponent
+      renderMode="client"
+      configuration={{
+        content: spec,
+        cdn: '/scalar.js',
+        telemetry: false,
+        withDefaultFonts: false,
+      }}
+    />
+    <script is:inline>
+      const viewer = document.querySelector('[data-scalar-client]')
+      if (viewer) {
+        const observer = new MutationObserver(() => {
+          if (viewer.textContent.includes('/api/agenda')) {
+            document.getElementById('api-summary').hidden = true
+            observer.disconnect()
+          }
         })
-        status.hidden = true
-      } catch {
-        status.textContent = 'No se pudo cargar Scalar. Puedes consultar el archivo OpenAPI JSON.'
+        observer.observe(viewer, { childList: true, subtree: true, characterData: true })
       }
     </script>
   </body>

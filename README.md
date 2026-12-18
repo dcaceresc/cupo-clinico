@@ -36,7 +36,7 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 ## API
 
-Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. Puedes ejecutar los ejemplos de consulta, cancelación y respuesta desde la documentación interactiva. La especificación está en [OpenAPI JSON](http://localhost:4321/openapi.json) y Scalar se carga desde jsDelivr.
+Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. Puedes ejecutar los ejemplos de consulta, cancelación y respuesta desde la documentación interactiva. La especificación está en [OpenAPI JSON](http://localhost:4321/openapi.json). El componente `@scalar/astro` carga el visor precompilado de `@scalar/api-reference` desde el mismo servidor.
 
 - `GET /api/agenda` devuelve la agenda inicial.
 - `GET /api/agenda?workspace=<uuid>` devuelve la agenda, lista de espera, ofertas, actividad y versión de la sesión.
