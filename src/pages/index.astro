@@ -1,0 +1,118 @@
+---
+import '../styles/dashboard.css'
+const icons = {
+  calendar: 'M8 3v4m8-4v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
+  people: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-4-12a4 4 0 0 1 0 8M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
+  activity: 'M3 12h4l3-8 4 16 3-8h4',
+  reset: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7',
+  clock: 'M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
+  arrow: 'M4 12h15m-6-6 6 6-6 6',
+  chevron: 'm9 18 6-6-6-6',
+  check: 'm5 12 4 4L19 6',
+  filter: 'M4 7h16M7 12h10m-7 5h4',
+  bolt: 'm13 2-9 12h7l-1 8 10-12h-7l1-8Z',
+}
+---
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#221c39" />
+    <meta name="description" content="Demo de agenda clínica y recuperación de cupos." />
+    <title>Cupo Clínico · Agenda médica</title>
+  </head>
+  <body>
+    <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      {Object.entries(icons).map(([name, path]) => <symbol id={name} viewBox="0 0 24 24"><path d={path} /></symbol>)}
+    </svg>
+    <a class="skip-link" href="#main">Ir al contenido</a>
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark"><svg><use href="#calendar" /></svg></span><div><strong>Cupo Clínico</strong><small>Gestión de agenda</small></div></div>
+      <nav aria-label="Secciones">
+        <button type="button" data-view="agenda" aria-current="page"><svg><use href="#calendar" /></svg>Agenda</button>
+        <button type="button" data-view="waiting"><svg><use href="#people" /></svg>Lista de espera</button>
+        <button type="button" data-view="report"><svg><use href="#check" /></svg>Panel de jefatura</button>
+        <button type="button" data-view="events"><svg><use href="#activity" /></svg>Actividad</button>
+      </nav>
+      <div class="sidebar-bottom"><span class="demo-label"><i></i> Modo demostración</span><p>Datos ficticios</p><button id="reset-demo" type="button"><svg><use href="#reset" /></svg>Reiniciar demo</button><a id="api-docs-link" href="/docs/" hidden>Documentación de la API</a></div>
+    </aside>
+
+    <main id="main">
+      <header class="topbar"><div>Operaciones clínicas <svg><use href="#chevron" /></svg> <strong id="breadcrumb">Agenda</strong></div><label class="filter staff">Secretaria <select id="actor" aria-label="Secretaria"><option>Camila Soto</option><option>Valentina Rojas</option></select></label></header>
+      <div class="content">
+        <section class="heading">
+          <div><p class="eyebrow"><span></span> CEN-01 · PROVIDENCIA</p><h1 id="title">Agenda médica</h1><p id="subtitle">Gestiona citas y recupera cupos para pacientes en lista de espera.</p></div>
+          <button class="primary" id="launch" type="button"><svg><use href="#bolt" /></svg> Ir a la simulación</button>
+        </section>
+
+        <div class="metrics" id="metrics" aria-label="Resumen de la simulación">
+          <article class="metric"><span class="metric-icon purple"><svg><use href="#calendar" /></svg></span><div><p>Citas programadas</p><strong id="metric-scheduled">100</strong><small>Desde la fecha de referencia</small></div></article>
+          <article class="metric"><span class="metric-icon amber"><svg><use href="#activity" /></svg></span><div><p>Inasistencias</p><strong id="metric-missed">9</strong><small>Registradas en la agenda</small></div></article>
+          <article class="metric"><span class="metric-icon green"><svg><use href="#check" /></svg></span><div><p>Cupos recuperados</p><strong id="metric-recovered">0</strong><small>Reasignados en esta demo</small></div></article>
+        </div>
+        <p id="api-feedback" class="api-feedback" role="status" hidden></p>
+
+        <div class="workspace" id="agenda-view">
+          <section class="panel schedule" aria-labelledby="schedule-title">
+            <div class="panel-header"><div><h2 id="schedule-title">Citas del día</h2><p>Centro de Providencia · CEN-01</p></div><span class="count" id="count"></span></div>
+            <div class="toolbar">
+              <div class="days" role="group" aria-label="Fecha de la agenda">
+                <button data-day="16" type="button" aria-pressed="true">Mié 16</button>
+                <button data-day="17" type="button" aria-pressed="false">Jue 17</button>
+                <button data-day="18" type="button" aria-pressed="false">Vie 18</button>
+              </div>
+              <label class="filter"><svg><use href="#filter" /></svg><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
+              <label class="filter"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>
+              <label class="filter"><select id="box" aria-label="Box"><option value="">Boxes</option></select></label>
+            </div>
+            <div class="table-scroll">
+              <table><thead><tr><th scope="col">Hora</th><th scope="col">Especialidad / Paciente</th><th scope="col">Profesional / Box</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acción</span></th></tr></thead><tbody id="rows"></tbody></table>
+            </div>
+            <div class="pagination"><span id="pages-caption"></span><div><button id="prev" type="button" aria-label="Página anterior">‹</button><button id="next" type="button" aria-label="Página siguiente">›</button></div></div>
+          </section>
+
+          <section class="panel simulator" id="simulator" aria-labelledby="sim-title">
+            <div class="sim-header"><span class="metric-icon purple"><svg><use href="#bolt" /></svg></span><div><h2 id="sim-title" tabindex="-1">Simular un cupo</h2><p>Cancelación y lista de espera</p></div></div>
+            <div class="sim-body">
+              <label for="scenario">Cita</label>
+              <select id="scenario">
+                <option value="CIT-0068">Cardiología · Jue 17, 10:00</option>
+                <option value="CIT-0088">Dermatología · Jue 17, 11:00</option>
+              </select>
+              <div id="simulation"></div>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel secondary" id="waiting-view" hidden>
+          <div class="panel-header"><div><h2>Pacientes en espera</h2><p>Ordenados por prioridad y fecha de ingreso.</p></div><label class="filter"><select id="center" aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label></div>
+          <div class="table-scroll"><table><thead><tr><th>Paciente</th><th>Especialidad</th><th>Prioridad</th><th>Ingreso</th><th>Centro</th></tr></thead><tbody id="waiting-rows"></tbody></table></div>
+        </section>
+
+        <section class="panel secondary" id="report-view" hidden>
+          <div class="panel-header"><div><h2>Recuperación de cupos</h2><p>Resultados de esta sesión con referencia al 16 de diciembre de 2026.</p></div></div>
+          <div id="report-metrics" class="report-metrics"></div>
+          <div class="panel-header"><div><h2>Recordatorios prioritarios</h2><p>Citas pendientes con riesgo de inasistencia, ordenadas por número de faltas y hora de cita.</p></div></div>
+          <div class="table-scroll"><table><thead><tr><th>Paciente</th><th>Cita</th><th>Especialidad</th><th>Faltas en 90 días</th></tr></thead><tbody id="reminders"></tbody></table></div>
+        </section>
+
+        <section class="panel secondary" id="events-view" hidden>
+          <div class="panel-header"><div><h2>Historial de actividad</h2><p>Cancelaciones, ofertas y cambios de estado de la demo.</p></div><label class="filter"><select id="history-session" aria-label="Sesión de actividad"></select></label></div>
+          <div id="events-list"></div>
+          <div class="panel-header"><h2>Registro de ofertas</h2></div>
+          <div class="table-scroll"><table><thead><tr><th>Cita</th><th>Paciente</th><th>Ofrecida</th><th>Respuesta</th><th>Respondida</th><th>Secretaria</th></tr></thead><tbody id="offer-history"></tbody></table></div>
+        </section>
+      </div>
+    </main>
+
+    <dialog id="appointment-detail" aria-labelledby="detail-title">
+      <div class="detail-header"><h2 id="detail-title">Detalle de cita</h2><form method="dialog"><button type="submit" aria-label="Cerrar detalle">×</button></form></div>
+      <div id="detail"></div>
+    </dialog>
+    <div id="announcement" role="status" class="sr-only"></div>
+    <script>
+      import '../lib/dashboard.mjs'
+    </script>
+  </body>
+</html>

@@ -1,0 +1,130 @@
+export const reference = '2026-12-16 12:00'
+export const scenarios = {
+  'CIT-0068': { title: 'Cardiología', early: '2026-12-17 08:55', late: '2026-12-17 09:30' },
+  'CIT-0088': { title: 'Dermatología', early: '2026-12-17 09:55', late: '2026-12-17 10:30' },
+}
+export const priority = { Alta: 0, Media: 1, Baja: 2 }
+export const active = ['agendada', 'confirmada', 'llego']
+export const actors = ['Camila Soto', 'Valentina Rojas']
+export const routes = { agendada: ['confirmada', 'cancelada', 'no_asistio'], confirmada: ['llego', 'cancelada', 'no_asistio'], llego: ['atendida'] }
+export const statusLabels = {
+  agendada: 'Agendada', confirmada: 'Confirmada', llego: 'Llegó',
+  atendida: 'Atendida', cancelada: 'Cancelada', no_asistio: 'No asistió',
+}
+export const waitingOrder = (a, b) => priority[a.prioridad] - priority[b.prioridad]
+  || a.fecha_ingreso.localeCompare(b.fecha_ingreso) || a.paciente_id.localeCompare(b.paciente_id)
+const minute = 60_000
+// UTC is used only for arithmetic on the dataset's local wall-clock timestamps.
+export const stamp = (value) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
+const end = (appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
+
+export function initialState(data) {
+  return { agenda: structuredClone(data.agenda), waiting: structuredClone(data.lista_espera), recoveries: {}, events: [] }
+}
+
+export function candidates(state, appointment, offers = []) {
+  return state.waiting.filter((person) =>
+    person.centro_id === appointment.centro_id
+    && person.especialidad_codigo === appointment.especialidad_codigo
+    && !offers.some((offer) => offer.paciente_id === person.paciente_id)
+    && !state.agenda.some((other) => person.paciente_id === other.paciente_id
+      && active.includes(other.estado) && stamp(other.fecha_hora) < end(appointment)
+      && stamp(appointment.fecha_hora) < end(other))
+  ).sort(waitingOrder)
+}
+
+export function absenceCount(history, patient, at = reference) {
+  const start = new Date(stamp(at) - 90 * 24 * 60 * minute).toISOString().slice(0, 10)
+  return history.filter((row) => row.paciente_id === patient && row.estado_final === 'no_asistio'
+    && row.fecha >= start && row.fecha <= at.slice(0, 10)).length
+}
+
+export const risk = (history, patient, at) => absenceCount(history, patient, at) >= 2
+
+const event = (state, appointment, at, label, detail, actor) =>
+  state.events.unshift({ appointment: appointment.cita_id, at, label, detail, actor })
+
+export function slotOccupied(state, appointment) {
+  return state.agenda.some((other) => other.cita_id !== appointment.cita_id
+    && other.centro_id === appointment.centro_id && other.box === appointment.box
+    && !['cancelada', 'no_asistio'].includes(other.estado)
+    && stamp(other.fecha_hora) < end(appointment) && stamp(appointment.fecha_hora) < end(other))
+}
+
+function validTime(at) {
+  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at)
+    && Number.isFinite(stamp(at))
+    && new Date(stamp(at)).toISOString().slice(0, 16).replace('T', ' ') === at
+    && stamp(at) >= stamp(reference)
+}
+
+function offerNext(state, appointment, recovery, at, actor) {
+  const next = candidates(state, appointment, recovery.offers)[0]
+  if (!next || stamp(at) >= stamp(appointment.fecha_hora)) {
+    recovery.status = 'exhausted'
+    event(state, appointment, at, 'Cupo sin reasignar', next ? 'La hora de la cita ya llegó.' : 'No quedan pacientes elegibles.', actor)
+    return
+  }
+  recovery.offers.push({ paciente_id: next.paciente_id, priority: next.prioridad, entered: next.fecha_ingreso, at, actor, reply: 'pending' })
+  event(state, appointment, at, 'Oferta registrada', next.paciente_id, actor)
+}
+
+export function cancel(state, id, at, actor = actors[0]) {
+  const appointment = state.agenda.find((row) => row.cita_id === id)
+  if (!appointment || !routes[appointment.estado]?.includes('cancelada') || state.recoveries[id]
+      || !validTime(at)) {
+    return false
+  }
+  appointment.estado = 'cancelada'
+  event(state, appointment, at, 'Cita cancelada', appointment.paciente_id, actor)
+  const eligible = stamp(appointment.fecha_hora) - stamp(at) >= 60 * minute
+  const recovery = { status: eligible ? 'open' : 'late', offers: [], at }
+  state.recoveries[id] = recovery
+  if (eligible) offerNext(state, appointment, recovery, at, actor)
+  return true
+}
+
+export function respond(state, id, reply, at, actor = actors[0]) {
+  const recovery = state.recoveries[id]
+  const offer = recovery?.offers.at(-1)
+  at ??= offer?.at
+  if (recovery?.status !== 'open' || offer?.reply !== 'pending' || !['accepted', 'rejected', 'unanswered'].includes(reply)
+      || !validTime(at) || stamp(at) < stamp(offer.at)) return false
+
+  const original = state.agenda.find((row) => row.cita_id === id)
+  if (reply === 'accepted') {
+    if (slotOccupied(state, original)) return false
+    const eligible = candidates(state, original, recovery.offers.slice(0, -1))
+      .some((person) => person.paciente_id === offer.paciente_id)
+    if (!eligible || stamp(at) >= stamp(original.fecha_hora)) {
+      Object.assign(offer, { reply: 'unavailable', respondedAt: at, answeredBy: actor })
+      event(state, original, at, 'Oferta descartada', offer.paciente_id, actor)
+      offerNext(state, original, recovery, at, actor)
+      return true
+    }
+  }
+
+  Object.assign(offer, { reply, respondedAt: at, answeredBy: actor })
+  const labels = { accepted: 'Oferta aceptada', rejected: 'Oferta rechazada', unanswered: 'Sin respuesta' }
+  event(state, original, at, labels[reply], offer.paciente_id, actor)
+  if (reply !== 'accepted') {
+    offerNext(state, original, recovery, at, actor)
+    return true
+  }
+
+  state.agenda.push({ ...original, cita_id: `${id}-R`, paciente_id: offer.paciente_id, estado: 'confirmada' })
+  state.waiting = state.waiting.filter((person) => person.paciente_id !== offer.paciente_id
+    || person.centro_id !== original.centro_id || person.especialidad_codigo !== original.especialidad_codigo)
+  recovery.status = 'assigned'
+  return true
+}
+
+export function transition(state, id, next, at, actor = actors[0]) {
+  const appointment = state.agenda.find((row) => row.cita_id === id)
+  if (!routes[appointment?.estado]?.includes(next) || !validTime(at)) return false
+  if (next === 'cancelada') return cancel(state, id, at, actor)
+  if (next === 'no_asistio' && stamp(at) <= stamp(appointment.fecha_hora)) return false
+  appointment.estado = next
+  event(state, appointment, at, statusLabels[next], appointment.paciente_id, actor)
+  return true
+}

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>API de Cupo Clínico</title>
+    <style>
+      .docs-header { display: flex; gap: 1rem; flex-wrap: wrap; padding: 0.8rem 1.2rem; background: #221c39; font: 600 0.875rem system-ui; }
+      .docs-header a { color: #fff; }
+      body { margin: 0; }
+      #docs-status { padding: 0.8rem 1.2rem; font: 0.875rem system-ui; }
+    </style>
+  </head>
+  <body>
+    <nav class="docs-header" aria-label="Navegación de la documentación">
+      <a href="/">Volver a la agenda</a>
+      <a href="/openapi.json">OpenAPI JSON</a>
+    </nav>
+    <p id="docs-status" role="status">Cargando documentación interactiva…</p>
+    <noscript>Activa JavaScript para abrir Scalar o consulta el archivo OpenAPI JSON.</noscript>
+    <main id="api-reference"></main>
+    <script is:inline type="module">
+      const status = document.getElementById('docs-status')
+      try {
+        const { createApiReference } = await import('https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.72.1/esm.js')
+        createApiReference('#api-reference', {
+          url: '/openapi.json',
+          servers: [{ url: window.location.origin, description: 'Servidor actual' }],
+          telemetry: false,
+        })
+        status.hidden = true
+      } catch {
+        status.textContent = 'No se pudo cargar Scalar. Puedes consultar el archivo OpenAPI JSON.'
+      }
+    </script>
+  </body>
+</html>
