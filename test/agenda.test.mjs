@@ -144,3 +144,59 @@ test('Gestión muestra solo ofertas abiertas y conserva el historial tras acepta
   assert.equal(view().state.recoveries[id].offers.at(-1).reply, 'accepted')
   assert.equal(original(state, id + '-R').estado, 'confirmada')
 })
+
+test('Dos cupos simultáneos ofrecen a pacientes distintos y respetan el orden al rechazar', () => {
+  const state = initialState(data)
+  const at = '2026-12-17 08:50'
+  const first = 'CIT-0068'
+  const second = 'CIT-0069'
+  assert.ok(cancel(state, first, at))
+  assert.ok(cancel(state, second, at))
+  const pending = id => state.recoveries[id].offers.at(-1).paciente_id
+  assert.equal(pending(first), 'PAC-022')
+  assert.equal(pending(second), 'PAC-014')
+  assert.ok(respond(state, first, 'rejected', at))
+  assert.equal(pending(first), 'PAC-031')
+  assert.ok(respond(state, second, 'accepted', at))
+  assert.ok(respond(state, first, 'accepted', at))
+})
+
+test('La atención no puede preceder a la llegada y admite el mismo minuto', () => {
+  const state = initialState(data)
+  const id = 'CIT-0068'
+  const at = '2026-12-17 10:05'
+  assert.ok(transition(state, id, 'llego', at))
+  const before = structuredClone(state)
+  assert.equal(transition(state, id, 'atendida', '2026-12-17 09:45'), false)
+  assert.deepEqual(state, before)
+  assert.ok(transition(state, id, 'atendida', at))
+})
+
+test('Un reemplazo solo admite cambios desde su aceptación y conserva la hora de cada cambio', () => {
+  const state = initialState(data)
+  const id = 'CIT-0068'
+  const at = '2026-12-17 08:55'
+  assert.ok(cancel(state, id, '2026-12-17 08:50'))
+  assert.ok(respond(state, id, 'accepted', at))
+  const before = structuredClone(state)
+  assert.equal(cancel(state, id + '-R', '2026-12-17 08:00'), false)
+  assert.equal(transition(state, id + '-R', 'llego', reference), false)
+  assert.deepEqual(state, before)
+  assert.ok(cancel(state, id + '-R', at))
+  assert.ok(respond(state, id + '-R', 'accepted', at))
+  assert.equal(cancel(state, id + '-R-R', reference), false)
+})
+
+test('Aceptar en una sesión antigua descarta la oferta duplicada y avanza la lista', () => {
+  const state = initialState(data)
+  const at = '2026-12-17 08:50'
+  assert.ok(cancel(state, 'CIT-0068', at))
+  assert.ok(cancel(state, 'CIT-0069', at))
+  const other = state.recoveries['CIT-0069']
+  other.offers = structuredClone(state.recoveries['CIT-0068'].offers)
+  assert.ok(respond(state, 'CIT-0068', 'accepted', '2026-12-17 08:55'))
+  assert.deepEqual(other.offers.map(row => [row.paciente_id, row.reply]), [
+    ['PAC-022', 'unavailable'], ['PAC-014', 'pending'],
+  ])
+  assert.equal(other.offers[1].at, '2026-12-17 08:55')
+})

@@ -1,6 +1,6 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { absenceTime, initialState, reference, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
+import { absenceTime, initialState, earliestAction, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -446,13 +446,13 @@ function renderDetail(feedback = '') {
   const actions = routes[row.estado] || []
   const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
   const end = new Date(stamp(date) + row.duracion_min * 60_000).toISOString().slice(0, 16)
-  const start = reference.replace(' ', 'T')
+  const start = earliestAction(state, row.cita_id).replace(' ', 'T')
   const latest = end > start ? end : start
   $('detail').innerHTML = `<div class="detail-body p-6"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
     ${pill(row.estado)}${flags}
     ${actions.length ? `<label class="date-field">Fecha y hora del registro
       <input id="action-time" required type="datetime-local" value="${start}" min="${start}"></label>
-      <div class="time-presets">${actionButton('time', { 'data-time': start }, '16 dic., 12:00')}${actionButton('time', { 'data-time': latest })}</div>` : ''}
+      <div class="time-presets">${actionButton('time', { 'data-time': start }, 'Hora mínima')}${actionButton('time', { 'data-time': latest })}</div>` : ''}
     ${actions.length ? `<div class="detail-actions">${actions.map(status => actionButton(status)).join('')}</div>` : ''}
     <p class="feedback" role="status">${esc(feedback)}</p></div>`
   updateAbsenceAction()
