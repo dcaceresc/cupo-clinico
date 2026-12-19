@@ -446,7 +446,7 @@ function renderDetail(feedback = '') {
   const actions = routes[row.estado] || []
   const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
   const end = new Date(stamp(date) + row.duracion_min * 60_000).toISOString().slice(0, 16)
-  const start = earliestAction(state, row.cita_id).replace(' ', 'T')
+  const start = earliestAction(state, row).replace(' ', 'T')
   const latest = end > start ? end : start
   $('detail').innerHTML = `<div class="detail-body p-6"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
     ${pill(row.estado)}${flags}
@@ -575,6 +575,14 @@ $('detail').addEventListener('click', async (event) => {
   if (!status || busy) return
   const row = focusedAppointment
   const field = $('action-time')
+  if (field.validity.rangeUnderflow) {
+    const minimum = field.min.replace('T', ' ')
+    const reason = status === 'atendida'
+      ? 'La atención debe registrarse desde el inicio programado y después de la llegada o en el mismo minuto.'
+      : 'El registro no puede ser anterior a la creación o al último cambio de la cita.'
+    $('detail').querySelector('.feedback').textContent = `${reason} Hora mínima: ${asDate(minimum)} ${minimum.slice(11)}.`
+    return
+  }
   if (!field.reportValidity()) return
   const selected = field.value.replace('T', ' ')
   const at = status === 'no_asistio' ? absenceTime(row, selected) : selected

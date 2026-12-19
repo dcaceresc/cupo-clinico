@@ -200,3 +200,29 @@ test('R5: discard duplicate legacy offers and advance the queue on acceptance', 
   ])
   assert.equal(other.offers[1].at, '2026-12-17 08:55')
 })
+
+test('R4: allow early arrival for PAC-060 but prevent early attendance and overlapping offers', () => {
+  const state = initialState(data)
+  const id = 'CIT-0086'
+  assert.ok(transition(state, id, 'llego', '2026-12-17 09:30'))
+  const before = structuredClone(state)
+  assert.equal(transition(state, id, 'atendida', '2026-12-17 10:59'), false)
+  assert.deepEqual(state, before)
+  assert.ok(cancel(state, 'CIT-0088', '2026-12-17 09:40'))
+  assert.equal(state.recoveries['CIT-0088'].offers[0].paciente_id, 'PAC-061')
+  assert.ok(transition(state, id, 'atendida', '2026-12-17 11:00'))
+})
+
+test('R4: recorded attendance blocks partial overlaps but allows adjacent appointments', () => {
+  const state = initialState(data)
+  const other = original(state, 'CIT-0086')
+  other.estado = 'atendida'
+  other.duracion_min = 45
+  const slot = original(state, 'CIT-0088')
+  const eligible = () => candidates(state, slot).some(row => row.paciente_id === 'PAC-060')
+  assert.equal(eligible(), false)
+  slot.fecha_hora = '2026-12-17 11:44'
+  assert.equal(eligible(), false)
+  slot.fecha_hora = '2026-12-17 11:45'
+  assert.equal(eligible(), true)
+})

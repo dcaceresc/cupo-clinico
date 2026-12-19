@@ -87,3 +87,25 @@ test('Apply each date bound independently', async () => {
   assert.equal(after.pagination.total, 37)
   assert.ok(after.state.agenda.every(row => row.fecha_hora >= '2026-12-17'))
 })
+
+test('R1: reject early attendance without consuming the session version', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cupo-api-'))
+  try {
+    const api = agendaAPI(fileStore(directory))
+    const post = (status, at, version, workspace) => api(new Request(
+      'http://localhost/api/agenda' + (workspace ? '?workspace=' + workspace : ''), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'transition', id: 'CIT-0086', status, at, version }),
+      }))
+    const arrival = await post('llego', '2026-12-17 09:30', 0)
+    assert.equal(arrival.status, 200)
+    const { version, workspace } = await arrival.json()
+    assert.equal((await post('atendida', '2026-12-17 10:59', version, workspace)).status, 422)
+    const accepted = await post('atendida', '2026-12-17 11:00', version, workspace)
+    assert.equal(accepted.status, 200)
+    assert.equal((await accepted.json()).appointment.estado, 'atendida')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

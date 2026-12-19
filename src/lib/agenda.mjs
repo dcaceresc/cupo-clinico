@@ -1,6 +1,6 @@
 export const reference = '2026-12-16 12:00'
 export const priority = { Alta: 0, Media: 1, Baja: 2 }
-export const active = ['agendada', 'confirmada', 'llego']
+const occupiesTime = (row) => !['cancelada', 'no_asistio'].includes(row.estado)
 const actor = 'Secretaria'
 export const routes = { agendada: ['confirmada', 'cancelada', 'no_asistio'], confirmada: ['llego', 'cancelada', 'no_asistio'], llego: ['atendida'] }
 export const statusLabels = {
@@ -31,7 +31,7 @@ export function candidates(state, appointment, offers = []) {
     sameQueue(person, appointment)
     && !offers.some((offer) => offer.paciente_id === person.paciente_id)
     && !state.agenda.some((other) => person.paciente_id === other.paciente_id
-      && active.includes(other.estado) && overlaps(other, appointment))
+      && occupiesTime(other) && overlaps(other, appointment))
   ).sort(waitingOrder)
 }
 
@@ -57,7 +57,7 @@ const event = (state, appointment, at, label, detail) =>
 export function slotOccupied(state, appointment) {
   return state.agenda.some((other) => other.cita_id !== appointment.cita_id
     && other.centro_id === appointment.centro_id && other.box === appointment.box
-    && !['cancelada', 'no_asistio'].includes(other.estado)
+    && occupiesTime(other)
     && overlaps(other, appointment))
 }
 
@@ -68,12 +68,14 @@ function validTime(at) {
     && stamp(at) >= stamp(reference)
 }
 
-export function earliestAction(state, id) {
+export function earliestAction(state, appointment) {
+  const id = appointment.cita_id
   // La aceptación se registra en la cita cancelada, incluso en reemplazos sucesivos.
   const parent = id.endsWith('-R') && state.recoveries[id.slice(0, -2)]
-  const created = parent?.offers?.at(-1)?.respondedAt ?? reference
+  let minimum = parent?.offers?.at(-1)?.respondedAt ?? reference
+  if (appointment.estado === 'llego' && appointment.fecha_hora > minimum) minimum = appointment.fecha_hora
   return state.events.reduce((latest, event) =>
-    event.appointment === id && event.at > latest ? event.at : latest, created)
+    event.appointment === id && event.at > latest ? event.at : latest, minimum)
 }
 
 function offerNext(state, appointment, recovery, at) {
@@ -96,7 +98,7 @@ function offerNext(state, appointment, recovery, at) {
 export function cancel(state, id, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!appointment || !routes[appointment.estado]?.includes('cancelada') || state.recoveries[id]
-      || !validTime(at) || at < earliestAction(state, id)) {
+      || !validTime(at) || at < earliestAction(state, appointment)) {
     return false
   }
   appointment.estado = 'cancelada'
@@ -159,7 +161,7 @@ export function respond(state, id, reply, at) {
 
 export function transition(state, id, next, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
-  if (!routes[appointment?.estado]?.includes(next) || !validTime(at) || at < earliestAction(state, id)) return false
+  if (!routes[appointment?.estado]?.includes(next) || !validTime(at) || at < earliestAction(state, appointment)) return false
   if (next === 'cancelada') return cancel(state, id, at)
   if (next === 'no_asistio' && stamp(at) <= stamp(appointment.fecha_hora)) return false
   appointment.estado = next

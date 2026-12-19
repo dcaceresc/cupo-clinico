@@ -25,6 +25,8 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 4. Cambia el perfil a **Jefa** para revisar los cupos liberados y recuperados, las causas de pérdida y los recordatorios. En el mismo panel, **Historial de ofertas** muestra cada paciente, la hora de la oferta y su respuesta. Puedes consultar sesiones anteriores sin cambiar las métricas de la sesión actual.
 5. Vuelve a **Secretaria** para continuar en la misma agenda. Para repetir el recorrido, elige **Reiniciar demo** junto al selector de perfil. Si registras la cancelación a las 09:30, el sistema la clasificará como tardía.
 
+La llegada puede registrarse antes del inicio. La atención exige que haya llegado el paciente y que se alcance la hora programada. Ningún cambio puede preceder a la creación ni al último evento de esa cita.
+
 ## Stack y decisiones
 
 - Astro, Tailwind CSS 4 y JavaScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
