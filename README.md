@@ -4,7 +4,7 @@ Agenda ambulatoria para el desafío «No-show, cupos que no se pierden». El con
 
 ## Ejecutar
 
-Usa Node.js 22.23.4 o superior y pnpm 12.29.0.
+Usa Node.js 26.x y pnpm 12.29.0.
 
 ```sh
 pnpm install --frozen-lockfile
@@ -70,7 +70,7 @@ Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. 
 
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación es `pnpm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión.
+Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión.
 
 ## Fuera de alcance y validación
 
