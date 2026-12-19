@@ -226,3 +226,33 @@ test('R4: recorded attendance blocks partial overlaps but allows adjacent appoin
   slot.fecha_hora = '2026-12-17 11:45'
   assert.equal(eligible(), true)
 })
+
+test('R3/R5: accepting one slot withdraws the other offer and advances its queue', () => {
+  const state = initialState(data)
+  const at = '2026-12-17 08:30'
+  const replyAt = '2026-12-17 08:45'
+  for (const id of ['CIT-0068', 'CIT-0084']) {
+    assert.ok(cancel(state, id, at))
+    assert.equal(state.recoveries[id].offers[0].paciente_id, 'PAC-022')
+  }
+  assert.ok(respond(state, 'CIT-0084', 'accepted', replyAt))
+  const { offers } = state.recoveries['CIT-0068']
+  assert.deepEqual(offers.map(row => [row.paciente_id, row.reply, row.at]), [
+    ['PAC-022', 'unavailable', at], ['PAC-014', 'pending', replyAt],
+  ])
+  assert.equal(offers[0].respondedAt, replyAt)
+  assert.equal(original(state, 'CIT-0084-R').paciente_id, 'PAC-022')
+  assert.ok(respond(state, 'CIT-0068', 'accepted', replyAt))
+  assert.equal(original(state, 'CIT-0068-R').paciente_id, 'PAC-014')
+})
+
+test('R5: rejecting or missing a call preserves the independent offer', () => {
+  for (const reply of ['rejected', 'unanswered']) {
+    const state = initialState(data)
+    for (const id of ['CIT-0068', 'CIT-0084']) assert.ok(cancel(state, id, reference))
+    assert.ok(respond(state, 'CIT-0068', reply))
+    assert.equal(state.recoveries['CIT-0068'].offers[1].paciente_id, 'PAC-014')
+    assert.ok(respond(state, 'CIT-0084', 'accepted'))
+    assert.equal(original(state, 'CIT-0084-R').paciente_id, 'PAC-022')
+  }
+})

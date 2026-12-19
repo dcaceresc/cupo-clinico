@@ -27,6 +27,8 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 La llegada puede registrarse antes del inicio. La atención exige que haya llegado el paciente y que se alcance la hora programada. Ningún cambio puede preceder a la creación ni al último evento de esa cita.
 
+La misma persona puede recibir ofertas para horas distintas que no se crucen. Rechazar o dejar sin respuesta una de ellas conserva las demás. Al aceptar, sale de la lista de ese centro y especialidad. El sistema registra como descartadas (`unavailable`) las otras ofertas pendientes de esa lista y las incompatibles por horario. Cada cupo afectado pasa al siguiente candidato si aún hay tiempo y personas elegibles.
+
 ## Stack y decisiones
 
 - Astro, Tailwind CSS 4 y JavaScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.

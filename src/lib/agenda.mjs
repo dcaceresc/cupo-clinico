@@ -82,7 +82,7 @@ function offerNext(state, appointment, recovery, at) {
   const reserved = new Set()
   for (const other of state.agenda) {
     const pending = state.recoveries[other.cita_id]?.offers.at(-1)
-    if (pending?.reply === 'pending' && (sameQueue(other, appointment) || overlaps(other, appointment)))
+    if (pending?.reply === 'pending' && overlaps(other, appointment))
       reserved.add(pending.paciente_id)
   }
   const next = candidates(state, appointment, recovery.offers).find(person => !reserved.has(person.paciente_id))
@@ -147,7 +147,7 @@ export function respond(state, id, reply, at) {
   state.waiting = state.waiting.filter((person) => person.paciente_id !== offer.paciente_id
     || person.centro_id !== original.centro_id || person.especialidad_codigo !== original.especialidad_codigo)
   recovery.status = 'assigned'
-  // Las sesiones anteriores a la reserva de ofertas pendientes pueden contener duplicados.
+  // Al aceptar, se elimina esta entrada y se bloquean los horarios superpuestos en todas las listas.
   for (const other of state.agenda) {
     const row = state.recoveries[other.cita_id]
     const pending = row?.offers.at(-1)
