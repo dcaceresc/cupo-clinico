@@ -13,7 +13,7 @@ pnpm test
 pnpm run build
 ```
 
-Abre la URL indicada por Astro. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
+Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de iniciar la vista previa en el mismo puerto. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
 
 Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 

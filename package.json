@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "astro dev",
     "build": "astro build",
-    "preview": "astro preview",
+    "preview": "vite preview --config server/preview.mjs",
     "test": "node --test --test-reporter=spec test/*.test.mjs",
     "build:offline": "astro build && node scripts/offline.mjs"
   },
@@ -22,6 +22,7 @@
   },
   "devDependencies": {
     "@tailwindcss/vite": "4.3.5",
-    "tailwindcss": "4.3.5"
+    "tailwindcss": "4.3.5",
+    "vite": "8.4.4"
   }
 }
