@@ -267,7 +267,7 @@ function renderAgenda() {
   }
   const first = page * pageSize
   $('rows').innerHTML = view.state.agenda.map((row) => `
-    <tr><td class="whitespace-nowrap font-semibold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(esc(row.fecha_hora))} · ${esc(row.duracion_min)} min</small></td>
+    <tr><td class="whitespace-nowrap font-bold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(esc(row.fecha_hora))} · ${esc(row.duracion_min)} min</small></td>
     <td><strong>${esc(row.especialidad)}</strong><small>${esc(row.paciente_id)}
       ${row.risk ? '<span class="risk-mark">Riesgo de inasistencia</span>' : ''}</small></td>
     <td><strong>${esc(row.profesional_id)}</strong><small>Box ${esc(row.box)}</small></td><td>${pill(row.estado)}</td>
@@ -325,7 +325,7 @@ function updateSlots() {
   $('slot-rows').innerHTML = slots.map(row => {
     const offer = state.recoveries[row.cita_id].offers.at(-1)
     return `<tr>
-      <td class="font-semibold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(row.fecha_hora)} · ${esc(row.duracion_min)} min</small></td>
+      <td class="font-bold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(row.fecha_hora)} · ${esc(row.duracion_min)} min</small></td>
       <td><strong>${esc(row.especialidad)}</strong><small>${esc(row.cita_id)}</small></td>
       <td>${esc(row.profesional_id)}<small>Box ${esc(row.box)}</small></td>
       <td><strong>${esc(offer.paciente_id)}</strong><small>Prioridad ${esc(offer.priority)}</small></td>
@@ -400,14 +400,6 @@ function render() {
     .sort(waitingOrder).map((row) => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(row.especialidad)}</td>
       <td><span class="pill priority-${esc(row.prioridad.toLowerCase())}">${esc(row.prioridad)}</span></td><td>${asDate(esc(row.fecha_ingreso))}</td><td>${esc(row.centro_id)}</td></tr>`).join('')
       || '<tr><td colspan="5" class="empty">Sin pacientes en espera para este centro.</td></tr>'
-  $('events-list').innerHTML = eventRows(state)
-}
-
-function eventRows(record) {
-  return record.events.length
-    ? `<ol class="events">${record.events.map((entry) => `<li><span class="metric-icon">${icon('activity')}</span><div><strong>${esc(entry.label)}</strong>
-      <p>${esc(entry.appointment)} · ${esc(entry.detail)}</p></div><time>${asDate(esc(entry.at))} · ${esc(entry.at.slice(11))}</time></li>`).join('')}</ol>`
-    : '<p class="empty">Todavía no hay movimientos registrados.</p>'
 }
 
 function selectView(view) {
@@ -415,8 +407,7 @@ function selectView(view) {
   const info = {
     agenda: ['Agenda', 'Agenda médica', 'Gestiona citas y recupera cupos para pacientes en lista de espera.'],
     waiting: ['Lista de espera', 'Lista de espera', 'Consulta quién está esperando un cupo por especialidad y centro.'],
-    report: ['Panel de jefatura', 'Panel de jefatura', 'Mide la recuperación de cupos y prioriza los recordatorios.'],
-    events: ['Actividad', 'Actividad', 'Consulta qué ocurrió con cada cita y con las ofertas enviadas.'],
+    report: ['Panel de jefatura', 'Panel de jefatura', 'Revisa la recuperación de cupos, los recordatorios y el historial de ofertas.'],
   }
   document.querySelectorAll('[data-view]').forEach((button) => {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page')
@@ -500,8 +491,7 @@ function selectProfile() {
   const isManager = $('profile').value === 'jefa'
   $('reset-demo').hidden = isManager
   for (const button of document.querySelectorAll('[data-view]')) {
-    const view = button.dataset.view
-    button.hidden = isManager ? !['report', 'events'].includes(view) : view === 'report'
+    button.hidden = (button.dataset.view === 'report') !== isManager
   }
   selectView(isManager ? 'report' : 'agenda')
 }
@@ -513,7 +503,7 @@ $('reset-demo').addEventListener('click', async () => {
   const cancelButton = $('btn-cancel').content.firstElementChild
   const { isConfirmed } = await Swal.fire({
     title: '¿Iniciar una nueva sesión?',
-    text: 'La agenda volverá a su estado inicial. Podrás consultar el historial anterior en Actividad.',
+    text: 'La agenda volverá a su estado inicial. La jefa podrá consultar las ofertas anteriores en su panel.',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     showCancelButton: true,
     cancelButtonText: cancelButton.innerHTML,
@@ -600,29 +590,27 @@ $('detail').addEventListener('click', (event) => {
   }
 })
 $('history-session').addEventListener('change', async (event) => {
-  const selected = event.target.value
-  if (busy) return
+  const select = event.target
+  const selected = select.value
+  const history = $('offer-history')
   if (!selected || selected === workspace) {
-    $('offer-history').innerHTML = offerRows(state)
-    $('events-list').innerHTML = eventRows(state)
+    history.innerHTML = offerRows(state)
     return
   }
-  feedback()
-  if (offline) {
-    try {
-      const archived = JSON.parse(localStorage.getItem(selected))
-      $('offer-history').innerHTML = offerRows(archived)
-      $('events-list').innerHTML = eventRows(archived)
-    } catch { feedback('No se pudo cargar la sesión archivada.') }
-    return
-  }
+  history.innerHTML = '<tr><td colspan="5" class="empty">Cargando ofertas…</td></tr>'
   try {
-    const response = await fetch('/api/agenda?workspace=' + encodeURIComponent(selected))
-    const payload = await response.json()
-    if (!response.ok) throw new Error(payload.message)
-    $('offer-history').innerHTML = offerRows(payload.state)
-    $('events-list').innerHTML = eventRows(payload.state)
-  } catch (error) { feedback(error.message) }
+    let archived
+    if (offline) {
+      archived = JSON.parse(localStorage.getItem(selected))
+    } else {
+      const response = await fetch('/api/agenda?workspace=' + encodeURIComponent(selected))
+      if (!response.ok) throw new Error()
+      archived = (await response.json()).state
+    }
+    if (select.value === selected) history.innerHTML = offerRows(archived)
+  } catch {
+    if (select.value === selected) history.innerHTML = '<tr><td colspan="5" class="empty">No se pudo cargar el historial de esta sesión.</td></tr>'
+  }
 })
 $('offers').addEventListener('click', async (event) => {
   const trigger = event.target.closest('[data-reply]')

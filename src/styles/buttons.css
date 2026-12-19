@@ -2,20 +2,29 @@
   .btn {
     --btn-height: 40px;
     --btn-icon: 18px;
-    @apply relative inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent px-3 py-1.5 text-center text-sm font-semibold transition-colors;
+    @apply relative inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent px-3 py-1.5 text-center text-sm font-medium transition-colors;
     min-height: var(--btn-height);
   }
   .btn-sm { --btn-height: 32px; --btn-icon: 16px; @apply gap-1.5 px-2.5 py-1 text-xs; }
   .btn-lg { --btn-height: 48px; --btn-icon: 20px; @apply px-4 text-base; }
   .btn > svg { width: var(--btn-icon); height: var(--btn-icon); }
   .btn-icon { @apply p-0; width: var(--btn-height); }
-  .btn-primary { @apply bg-uc-medium text-white enabled:hover:bg-uc-muted dark:bg-uc-light dark:text-slate-950 dark:enabled:hover:bg-blue-300; }
-  .btn-success { @apply bg-[#15803d] text-white enabled:hover:bg-green-800 dark:bg-green-400 dark:text-slate-950 dark:enabled:hover:bg-green-300; }
-  .btn-danger { @apply border-[#dc2626] text-[#dc2626] enabled:hover:bg-red-50 dark:border-red-400 dark:text-red-300 dark:enabled:hover:bg-red-400/15; }
-  .btn-warning { @apply border-[#b45309] text-[#b45309] enabled:hover:bg-amber-50 dark:border-amber-400 dark:text-amber-300 dark:enabled:hover:bg-amber-400/15; }
-  .btn-neutral { @apply border-[#64748b] bg-panel text-slate-600 enabled:hover:bg-canvas dark:border-slate-500 dark:text-slate-200; }
+  /* Light hover swatches need dark labels for text contrast. */
+  .btn-primary { @apply bg-uc-medium text-white; }
+  .btn-secondary { @apply bg-christus-medium text-white; }
+  .btn-secondary-outline { @apply border-christus-medium text-christus-medium dark:border-christus-light dark:text-accent; }
+  .btn-primary:enabled:hover { @apply bg-uc-light text-[#111426]; }
+  .btn-secondary:enabled:hover, .btn-secondary-outline:enabled:hover {
+    @apply border-christus-light bg-christus-light text-[#111426];
+  }
+  .btn-primary:disabled { @apply bg-uc-disabled text-uc-muted opacity-100; }
+  .btn-secondary:disabled, .btn-secondary-outline:disabled {
+    @apply border-christus-disabled bg-christus-disabled text-christus opacity-100;
+  }
+  .btn-danger { @apply border-error text-[#ac2424] enabled:hover:bg-error-bg dark:border-red-400 dark:text-red-300 dark:enabled:hover:bg-red-400/15; }
+  .btn-warning { @apply border-[#a36c0c] text-[#775212] enabled:hover:bg-alert-bg dark:border-amber-400 dark:text-amber-300 dark:enabled:hover:bg-amber-400/15; }
+  .btn-neutral { @apply border-muted bg-panel text-muted enabled:hover:bg-canvas dark:border-slate-500; }
   .btn-ghost { @apply text-muted enabled:hover:bg-canvas enabled:hover:text-ink; }
-  .btn-soft { @apply bg-tint text-accent enabled:hover:border-accent; }
   .btn[aria-busy=true] { @apply cursor-wait opacity-80; }
   .btn[aria-busy=true] > svg { @apply hidden; }
   .btn[aria-busy=true]::before {
@@ -33,6 +42,6 @@
   .btn-icon:enabled:is(:hover, :focus-visible) .btn-tooltip { @apply visible; }
   @media (width < 48rem) {
     .schedule .row-button { @apply min-h-10 w-full text-sm; }
-    .schedule .row-button .btn-tooltip { @apply visible static m-0 translate-y-0 bg-transparent p-0 text-sm text-accent shadow-none dark:bg-transparent dark:text-accent; }
+    .schedule .row-button .btn-tooltip { @apply visible static m-0 translate-y-0 bg-transparent p-0 text-sm text-current shadow-none dark:bg-transparent dark:text-current; }
   }
 }

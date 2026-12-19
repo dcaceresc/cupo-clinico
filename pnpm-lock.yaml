@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@lucide/astro':
-        specifier: 1.94.0
-        version: 1.94.0(astro@7.5.2(jiti@2.7.0)(yaml@2.9.1))
       '@scalar/api-reference':
         specifier: ^1.88.2
         version: 1.88.2(@oxc-project/types@0.163.0)(lightningcss@1.33.0)(rolldown@1.5.1)(tailwindcss@4.3.5)(vite@8.4.4(jiti@2.7.0)(yaml@2.9.1))(zod@4.6.7)
@@ -535,11 +532,6 @@ packages:
 
   '@lezer/yaml@1.1.0':
     resolution: {integrity: sha512-BQYEPmT/2aOJM5mJ0dwDmGp33CyQb9XBAEh389zSnsvO/4WgPx1HGNqz5ZwP8hYkZaDNf757XyHIjAf2gUu49w==}
-
-  '@lucide/astro@1.94.0':
-    resolution: {integrity: sha512-IxPpJb8+VLsVE4QSdopw4l7LEI33bswumRWDDArpnrJhfriVt86OsQSSU0Mv5qTBiNOt5rVGNgPHLM0K05PiUw==}
-    peerDependencies:
-      astro: ^4 || ^5 || ^6 || ^7
 
   '@marijn/find-cluster-break@1.0.4':
     resolution: {integrity: sha512-Wy0V7+SGUjnF9/TkiM1hKVDPj7jKXduPNboMVtHTA8dySMURWqfg/JZ9E2Sq8JgSJmkl7k7Qe9FLeMSrSraWmQ==}
@@ -2931,10 +2923,6 @@ snapshots:
       '@lezer/common': 1.5.7
       '@lezer/highlight': 1.2.5
       '@lezer/lr': 1.4.14
-
-  '@lucide/astro@1.94.0(astro@7.5.2(jiti@2.7.0)(yaml@2.9.1))':
-    dependencies:
-      astro: 7.5.2(jiti@2.7.0)(yaml@2.9.1)
 
   '@marijn/find-cluster-break@1.0.4': {}
 
