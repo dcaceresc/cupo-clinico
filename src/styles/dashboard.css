@@ -1,7 +1,7 @@
 @import "tailwindcss" source(none);
 @import "./buttons.css";
 @source "../pages/index.astro";
-@source "../components/ui";
+@source "../components";
 @source "../lib/dashboard.mjs";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -64,7 +64,7 @@
     --accent: #dcb5f0;
     --tint: #40274f;
   }
-  body { @apply min-w-80 bg-canvas font-sans text-ink antialiased; }
+  body { @apply flex min-h-dvh min-w-80 flex-col bg-canvas font-sans text-ink antialiased; }
   [hidden] { display: none !important; }
   .mdi { @apply size-5 shrink-0 fill-current; }
   button, a, select { @apply cursor-pointer transition-colors; }
@@ -86,58 +86,38 @@
 }
 
 @layer components {
-  .sidebar { @apply flex flex-col gap-7 bg-christus px-4 py-5 text-white md:fixed md:inset-y-0 md:w-60 md:overflow-y-auto md:py-7 dark:bg-[#301939]; }
-  .sidebar :focus-visible { @apply outline-white; }
-  .sidebar button[aria-current] svg { @apply text-white; }
-  .brand { @apply md:px-2; }
-  .app-header {
-    @apply grid items-center gap-x-3 gap-y-2 border-b border-line bg-panel px-4 py-2 lg:px-8;
-    grid-template-columns: 1fr auto 1fr;
-    container-type: inline-size;
+  .page-width { @apply mx-auto w-full max-w-[1480px] px-3 sm:px-5 lg:px-8; }
+  .app-header .page-width {
+    @apply grid items-center gap-x-2 gap-y-2 py-3;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   }
-  .institution {
-    @apply grid justify-items-center justify-self-center rounded-lg bg-white px-3 py-2.5;
-    row-gap: 10px;
-  }
-  .institution svg { width: 198px; height: auto; }
-  .institution p {
-    @apply text-center font-medium uppercase text-christus-medium;
-    font-size: clamp(9px, 2.7cqi, 11px);
-    line-height: 1.4;
-    letter-spacing: .28em;
-    text-wrap: balance;
-  }
-  .institution p span { @apply whitespace-nowrap text-uc; }
+  .institution { @apply h-auto w-[198px] max-w-full justify-self-start; }
+  .institution path { @apply dark:fill-white; }
   .profile-controls { @apply flex items-center justify-self-end gap-2; }
-  @container (width < 60rem) {
-    .institution { grid-area: 1 / 1 / 2 / -1; }
-    .app-header > :first-child { grid-area: 2 / 1 / 3 / 3; }
-    .profile-controls { grid-area: 2 / 3 / 3 / 4; }
+  @media (width < 68rem) {
+    .app-header .page-width { grid-template-columns: auto 1fr; }
+    .institution { @apply col-span-full justify-self-center; }
   }
-  @container (width < 26rem) {
-    .app-header > :first-child { grid-column: 1; }
-    .profile-controls { grid-column: 2 / -1; }
-    #breadcrumb { @apply sr-only; }
-    .institution p { max-width: 24em; }
+  @media (width < 38rem) {
+    .app-header .page-width { @apply grid-cols-1 justify-items-center; }
+    .profile-controls { @apply justify-self-center; }
   }
-  #title { @apply text-christus dark:text-white; }
-  .sidebar nav { @apply flex flex-wrap gap-1 md:grid; }
-  .sidebar :is(button,a):not(.btn) { @apply flex min-h-11 items-center gap-3 rounded-lg px-3 text-left text-sm font-medium text-white hover:bg-white/10 hover:text-white; }
-  .sidebar nav button[aria-current] { @apply bg-uc-medium font-bold text-white shadow-sm; }
-  .sidebar-bottom { @apply mt-auto grid gap-1 border-t border-white/15 pt-4; }
-  .sidebar-bottom p { @apply px-3 pb-2 text-xs text-white/85; }
-  .sidebar #reset-demo { @apply w-full border-white/50; }
-  .sidebar-bottom a { @apply text-xs; }
-  main { @apply md:ml-60; }
-  .sidebar-collapsed main { @apply md:ml-20; }
-  .sidebar-collapsed .sidebar { @apply md:w-20; }
-  .sidebar-collapsed :is(.nav-label, .sidebar .btn-label) { @apply sr-only; }
-  .sidebar-collapsed :is(.brand div,.sidebar-bottom p) { @apply hidden; }
-  .sidebar-collapsed .sidebar :is(button,a,.brand) { @apply justify-center px-0; }
-  .sidebar-collapsed #sidebar-toggle svg { @apply rotate-180; }
+  @media (width < 24rem) {
+    .profile-controls { @apply gap-1; }
+    .profile-controls :is(.select-field, #reset-demo) { @apply px-2; }
+    #reset-demo svg { @apply hidden; }
+  }
+  .app-nav { @apply bg-christus text-white dark:bg-[#301939]; }
+  .app-nav .page-width { @apply flex items-center overflow-x-auto whitespace-nowrap; }
+  .app-nav [data-view] {
+    @apply flex min-h-13 shrink-0 items-center gap-2 px-3 text-sm font-medium hover:bg-christus-medium sm:px-5;
+  }
+  .app-nav [aria-current] { @apply bg-uc-medium font-bold; }
+  .app-nav :focus-visible { @apply -outline-offset-4 outline-white; }
   :root:not([data-theme="dark"]) .sun, :root[data-theme="dark"] .moon { @apply hidden; }
 
   .panel { @apply min-w-0 overflow-hidden rounded-2xl border border-line bg-panel shadow-xs; }
+  .table-filters { @apply flex flex-wrap items-center gap-3 px-4 py-4 sm:px-6; }
   .panel-header, .detail-header { @apply flex flex-wrap items-center justify-between gap-3 px-5 py-4; }
   .panel-header p { @apply mt-1 text-sm text-muted; }
   .workspace { @apply grid min-w-0 items-start gap-5; }
@@ -182,7 +162,7 @@
   }
   .callout.late { @apply border-l-4 border-alert; }
   .risk-mark {
-    @apply ml-1 inline-block rounded px-1.5 py-0.5 text-[11px] font-medium bg-alert text-ink dark:bg-amber-400/15 dark:text-amber-200;
+    @apply mt-1 block w-fit rounded px-1.5 py-0.5 text-[11px] font-medium bg-alert text-ink dark:bg-amber-400/15 dark:text-amber-200;
   }
 
   .empty { @apply px-5 py-8 text-center text-sm text-muted; }
@@ -207,21 +187,14 @@
 }
 
 @media (width < 48rem) {
-  .sidebar { @apply grid grid-cols-[1fr_auto] gap-2 px-3 py-2; }
-  .sidebar nav { @apply col-span-full row-start-2; }
-  .sidebar nav button { @apply flex-1 flex-wrap justify-center gap-1 px-1 text-xs; }
-  .sidebar-bottom { @apply flex border-0 pt-0; }
-  .sidebar-bottom :is(p,.nav-label,.btn-label), .brand small { @apply sr-only; }
-  .sidebar-bottom :is(button,a) { @apply w-10 justify-center px-0; }
-  .sidebar-collapsed .sidebar nav { @apply col-span-1 row-start-1; }
-  .sidebar-collapsed .brand { @apply hidden; }
   .schedule table, .schedule tbody { @apply block; }
   .schedule thead { @apply sr-only; }
   .schedule tr { @apply grid grid-cols-[1fr_auto] items-center gap-2 px-4 py-3; }
   .schedule td { @apply p-0; }
   .schedule td:nth-child(2) { @apply col-start-1 row-start-1; }
-  .schedule td:first-child { @apply col-start-2 row-start-1 text-right; }
+  .schedule td:first-child:not(:only-child) { @apply col-start-2 row-start-1 text-right; }
   .schedule td:nth-child(4) { @apply text-right; }
+  .schedule #rows td:nth-child(5) { @apply col-span-2; }
   .schedule td:last-child { @apply col-span-2; }
   #slot-rows button { @apply w-full; }
 }

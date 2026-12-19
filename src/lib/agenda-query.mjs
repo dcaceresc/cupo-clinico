@@ -2,7 +2,7 @@ import { absenceCounts, reference, stamp } from './agenda.mjs'
 
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(stamp(value))
   && new Date(stamp(value)).toISOString().slice(0, 10) === value
-const code = value => value.toUpperCase().replace(/[-\s]/g, '')
+export const normalizePatientCode = value => value.toUpperCase().replace(/[-\s]/g, '')
 
 export function parseQuery(params) {
   const group = params.get('group') ?? 'scheduled'
@@ -14,7 +14,7 @@ export function parseQuery(params) {
     || (desde && hasta && desde > hasta) || !/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page))
     || !/^[1-9]\d*$/.test(limit) || Number(limit) > 100) return null
   return { group, desde, hasta, page: Number(page), limit: Number(limit),
-    patient: code(params.get('patient') || ''), specialty: params.get('specialty'),
+    patient: normalizePatientCode(params.get('patient') || ''), specialty: params.get('specialty'),
     professional: params.get('professional'), box: params.get('box') }
 }
 
@@ -52,7 +52,7 @@ export function agendaReader(data) {
         if (desde && date < desde) continue
         if (hasta && date > hasta) break
         for (const row of days.get(date)) {
-          if ((patient && !code(row.paciente_id).includes(patient)) || (specialty && row.especialidad !== specialty)
+          if ((patient && !normalizePatientCode(row.paciente_id).includes(patient)) || (specialty && row.especialidad !== specialty)
             || (professional && row.profesional_id !== professional) || (box && row.box !== box)) continue
           const tab = row.estado === 'agendada' ? 'scheduled' : ['confirmada', 'llego'].includes(row.estado) ? 'confirmed' : 'history'
           groups[tab].push(row)

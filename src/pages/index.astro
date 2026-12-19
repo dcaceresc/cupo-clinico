@@ -1,7 +1,11 @@
 ---
 import '../styles/dashboard.css'
-import UCChristus from '../assets/uc-christus.svg'
+import AppHeader from '../components/AppHeader.astro'
+import AppNavigation from '../components/AppNavigation.astro'
+import AppFooter from '../components/AppFooter.astro'
 import Button from '../components/ui/Button.astro'
+import PatientSearch from '../components/ui/PatientSearch.astro'
+import Pagination from '../components/ui/Pagination.astro'
 import IconButton from '../components/ui/IconButton.astro'
 import { routes } from '../lib/agenda.mjs'
 import Icon from '../components/ui/Icon.astro'
@@ -19,7 +23,6 @@ const statuses = [...new Set(Object.values(routes).flat())]
       // Apply the saved preference before the first paint.
       let theme = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       try {
-        document.documentElement.classList.toggle('sidebar-collapsed', localStorage.getItem('cupo-sidebar') === 'collapsed')
         const saved = localStorage.getItem('cupo-clinico-theme')
         if (saved === 'dark' || saved === 'light') theme = saved
       } catch { /* Storage may be disabled. */ }
@@ -30,7 +33,7 @@ const statuses = [...new Set(Object.values(routes).flat())]
     <template id="btn-detail"><IconButton action="detail" class="row-button" aria-haspopup="dialog" /></template>
     <template id="btn-offers"><Button action="offers" aria-haspopup="dialog" /></template>
     <template id="btn-time"><Button action="time" /></template>
-    <template id="btn-session"><Button action="session" label="Iniciar sesión nueva" /></template>
+    <template id="btn-session"><Button action="session" /></template>
     <template id="btn-cancel"><Button action="cancel" /></template>
     {statuses.map(status => <template id={'btn-' + status}><Button action={status} data-status={status} /></template>)}
     <template id="reply-buttons">
@@ -40,44 +43,18 @@ const statuses = [...new Set(Object.values(routes).flat())]
     </template>
     <template id="icon-clock"><Icon name="clock-outline" /></template>
     <a class="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-white focus:p-3 focus:text-christus" href="#main">Ir al contenido</a>
-    <aside class="sidebar" id="sidebar">
-      <div class="brand flex items-center gap-3"><span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-uc"><Icon name="hospital-box-outline" class="size-6" /></span><div><strong class="block text-lg tracking-tight">Cupo Clínico</strong><small class="block text-xs font-medium text-white/90">Admisión ambulatoria</small></div></div>
-      <nav aria-label="Secciones">
-        <button type="button" data-view="agenda" aria-current="page" title="Agenda"><Icon name="calendar-month-outline" /><span class="nav-label">Agenda</span></button>
-        <button type="button" data-view="waiting" title="Lista de espera"><Icon name="account-group-outline" /><span class="nav-label">Lista de espera</span></button>
-        <button type="button" data-view="report" hidden title="Panel de jefatura"><Icon name="chart-line" /><span class="nav-label">Panel de jefatura</span></button>
-      </nav>
-      <div class="sidebar-bottom"><p>Datos ficticios</p><Button id="reset-demo" action="session" title="Nueva sesión" /><a id="api-docs-link" href="/docs/" hidden title="Documentación de la API"><Icon name="code-tags" /><span class="nav-label">Documentación de la API</span></a></div>
-    </aside>
-
-    <main id="main">
-      <header class="app-header">
-        <div class="flex items-center gap-3 text-sm text-muted">
-          <IconButton id="sidebar-toggle" action="sidebar" aria-controls="sidebar" aria-expanded="true" placement="bottom" />
-          <span class="hidden lg:inline">Admisión</span>
-          <Icon name="chevron-right" class="hidden size-4 lg:block" />
+    <AppHeader />
+    <AppNavigation />
+    <main id="main" class="min-w-0 flex-1">
+      <div class="page-width py-5 lg:pb-8">
+        <p class="mb-4 flex items-center gap-2 text-sm text-muted">
+          <span id="area">Admisión</span>
+          <Icon name="chevron-right" class="size-4" />
           <strong id="breadcrumb" class="font-medium text-ink">Agenda</strong>
-        </div>
-        <div class="institution">
-          <UCChristus role="img" aria-label="UC CHRISTUS" />
-          <p>Somos UC CHRISTUS, <span>somos la Católica</span></p>
-        </div>
-        <div class="profile-controls">
-          <label class="select-field">Perfil
-            <select id="profile" aria-label="Perfil de usuario">
-              <option value="secretaria">Secretaria</option>
-              <option value="jefa">Jefa</option>
-            </select>
-          </label>
-          <IconButton id="theme-toggle" action="theme" aria-pressed="false" placement="end">
-            <Fragment slot="icon"><Icon name="weather-night" class="moon" /><Icon name="white-balance-sunny" class="sun" /></Fragment>
-          </IconButton>
-        </div>
-      </header>
-      <div class="mx-auto max-w-[1480px] px-3 py-5 sm:px-5 lg:px-8 lg:py-8">
+        </p>
         <section class="mb-6 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h1 id="title" class="text-3xl font-bold tracking-tight">Agenda médica</h1>
+            <h1 id="title" class="text-3xl font-bold tracking-tight text-christus dark:text-white">Agenda médica</h1>
             <p id="subtitle" class="mt-1 text-sm text-muted">Gestiona citas y recupera cupos para pacientes en lista de espera.</p>
           </div>
           <p class="flex items-center gap-2 text-sm font-medium text-muted">
@@ -90,12 +67,20 @@ const statuses = [...new Set(Object.values(routes).flat())]
         <p id="slot-outcome" role="status" hidden></p>
         <div class="workspace" id="agenda-view">
           <section class="panel schedule" aria-labelledby="schedule-title">
-            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 pt-3 sm:px-6">
-              <h2 id="schedule-title" class="sr-only">Citas</h2>
-              <label id="patient-filter" class="relative mb-3 block w-full xl:order-2 xl:w-64">
-                <Icon name="magnify" class="pointer-events-none absolute top-3 left-3 size-4 text-muted" />
-                <input id="patient-search" class="control w-full pl-9" type="search" aria-label="Buscar por código de paciente" placeholder="Buscar paciente por código" autocomplete="off" />
-              </label>
+            <h2 id="schedule-title" class="sr-only">Citas</h2>
+            <div id="patient-filter" class="table-filters">
+              <PatientSearch id="patient-search" />
+              <div class="date-range" role="group" aria-label="Fechas de la agenda">
+                <label>Desde<input id="date-from" type="date" /></label>
+                <Icon name="chevron-right" class="size-4 text-muted" />
+                <label>Hasta<input id="date-to" type="date" /></label>
+                <IconButton id="reset-dates" action="clearDates" placement="end" />
+              </div>
+              <label class="select-field"><Icon name="filter-outline" /><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
+              <label class="select-field"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>
+              <label class="select-field"><select id="box" aria-label="Box"><option value="">Boxes</option></select></label>
+            </div>
+            <div class="border-b border-line px-4 pt-2 sm:px-6">
               <div class="appointment-groups" role="group" aria-label="Estado de las citas">
                 <button type="button" data-group="scheduled" aria-pressed="true">Agendadas <span></span></button>
                 <button type="button" data-group="confirmed" aria-pressed="false">Confirmadas y llegadas <span></span></button>
@@ -112,28 +97,35 @@ const statuses = [...new Set(Object.values(routes).flat())]
               </table>
             </div>
             <div id="appointments">
-              <div class="flex flex-wrap items-center gap-2 px-4 py-4 sm:px-6">
-                <div class="date-range" role="group" aria-label="Fechas de la agenda">
-                  <label>Desde<input id="date-from" type="date" /></label>
-                  <Icon name="chevron-right" class="size-4 text-muted" />
-                  <label>Hasta<input id="date-to" type="date" /></label>
-                  <IconButton id="reset-dates" action="clearDates" placement="end" />
-                </div>
-                <label class="select-field"><Icon name="filter-outline" /><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
-                <label class="select-field"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>
-                <label class="select-field"><select id="box" aria-label="Box"><option value="">Boxes</option></select></label>
-              </div>
               <div class="overflow-x-auto">
-                <table><thead><tr><th scope="col">Fecha y hora</th><th scope="col">Especialidad / Paciente</th><th scope="col">Profesional / Box</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acción</span></th></tr></thead><tbody id="rows"></tbody></table>
+                <table><thead><tr><th scope="col">Fecha y hora</th><th scope="col">Paciente</th><th scope="col">Especialidad</th><th scope="col">Profesional / Box</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acción</span></th></tr></thead><tbody id="rows"></tbody></table>
               </div>
-              <div class="pagination flex items-center justify-between border-t border-line px-5 py-3 text-sm text-muted"><span id="pages-caption" aria-live="polite"></span><div><IconButton id="prev" action="previous" /><IconButton id="next" action="next" /></div></div>
+              <Pagination label="Paginación de citas" />
             </div>
           </section>
         </div>
 
-        <section class="panel" id="waiting-view" hidden>
-          <div class="panel-header"><div><h2>Pacientes en espera</h2><p>Ordenados por prioridad y fecha de ingreso.</p></div><label class="select-field"><select id="center" aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label></div>
-          <div class="overflow-x-auto"><table><thead><tr><th>Paciente</th><th>Especialidad</th><th>Prioridad</th><th>Ingreso</th><th>Centro</th></tr></thead><tbody id="waiting-rows"></tbody></table></div>
+        <section class="panel schedule" id="waiting-view" aria-labelledby="waiting-title" hidden>
+          <h2 id="waiting-title" class="sr-only">Pacientes en espera</h2>
+          <div class="table-filters">
+            <PatientSearch id="waiting-search" />
+            <label class="select-field"><select id="center" aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label>
+          </div>
+          <div class="overflow-x-auto">
+            <table aria-labelledby="waiting-title">
+              <thead>
+                <tr>
+                  <th scope="col">Fecha de ingreso</th>
+                  <th scope="col">Paciente</th>
+                  <th scope="col">Especialidad</th>
+                  <th scope="col">Centro</th>
+                  <th scope="col">Prioridad</th>
+                </tr>
+              </thead>
+              <tbody id="waiting-rows"></tbody>
+            </table>
+          </div>
+          <Pagination prefix="waiting-" label="Paginación de la lista de espera" />
         </section>
 
         <section class="panel" id="report-view" hidden>
@@ -152,6 +144,7 @@ const statuses = [...new Set(Object.values(routes).flat())]
         </section>
       </div>
     </main>
+    <AppFooter />
 
     <dialog id="offer-dialog" aria-labelledby="offers-title">
       <div class="detail-header"><h2 id="offers-title" tabindex="-1" autofocus>Gestión de cupos</h2><IconButton action="close" id="close-offer" label="Cerrar ofertas" /></div>

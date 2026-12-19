@@ -1,0 +1,11 @@
+---
+import IconButton from './IconButton.astro'
+const { prefix = '', label } = Astro.props
+---
+<div class="pagination flex items-center justify-between border-t border-line px-5 py-3 text-sm text-muted" role="group" aria-label={label}>
+  <span id={prefix + 'pages-caption'} aria-live="polite"></span>
+  <div>
+    <IconButton id={prefix + 'prev'} action="previous" disabled />
+    <IconButton id={prefix + 'next'} action="next" disabled />
+  </div>
+</div>

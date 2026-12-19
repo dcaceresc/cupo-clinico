@@ -1,5 +1,5 @@
 import Swal from 'sweetalert2'
-import { agendaReader, parseQuery } from './agenda-query.mjs'
+import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
 import { absenceTime, initialState, reference, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
@@ -14,22 +14,6 @@ function actionButton(action, attributes = {}, label) {
   if (label) button.querySelector('.btn-label').textContent = label
   return button.outerHTML
 }
-
-const sidebarToggle = $('sidebar-toggle')
-function updateSidebarButton() {
-  const collapsed = document.documentElement.classList.contains('sidebar-collapsed')
-  sidebarToggle.setAttribute('aria-expanded', String(!collapsed))
-  setTooltip(sidebarToggle, collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral')
-}
-
-updateSidebarButton()
-sidebarToggle.addEventListener('click', () => {
-  const collapsed = document.documentElement.classList.toggle('sidebar-collapsed')
-  updateSidebarButton()
-  try {
-    localStorage.setItem('cupo-sidebar', collapsed ? 'collapsed' : 'expanded')
-  } catch { /* The layout still works without storage. */ }
-})
 
 const themeToggle = $('theme-toggle')
 
@@ -90,6 +74,7 @@ function params() {
 }
 
 let page = 0
+let waitingPage = 0
 let focusedAppointment
 
 function restore() {
@@ -258,6 +243,13 @@ async function perform(input, trigger) {
   }
 }
 
+function renderPagination(prefix, index, total, empty) {
+  const first = index * pageSize
+  $(prefix + 'pages-caption').textContent = total ? `${first + 1}–${Math.min(first + pageSize, total)} de ${total}` : empty
+  $(prefix + 'prev').disabled = first === 0
+  $(prefix + 'next').disabled = first + pageSize >= total
+}
+
 function renderAgenda() {
   const { counts, page: current, total } = view.pagination
   page = current - 1
@@ -265,17 +257,15 @@ function renderAgenda() {
   for (const button of document.querySelectorAll('[data-group]')) {
     button.querySelector('span').textContent = counts[button.dataset.group]
   }
-  const first = page * pageSize
   $('rows').innerHTML = view.state.agenda.map((row) => `
     <tr><td class="whitespace-nowrap font-bold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(esc(row.fecha_hora))} · ${esc(row.duracion_min)} min</small></td>
-    <td><strong>${esc(row.especialidad)}</strong><small>${esc(row.paciente_id)}
-      ${row.risk ? '<span class="risk-mark">Riesgo de inasistencia</span>' : ''}</small></td>
+    <td><strong>${esc(row.paciente_id)}</strong>
+      ${row.risk ? '<span class="risk-mark">Riesgo de inasistencia</span>' : ''}</td>
+    <td>${esc(row.especialidad)}</td>
     <td><strong>${esc(row.profesional_id)}</strong><small>Box ${esc(row.box)}</small></td><td>${pill(row.estado)}</td>
     <td>${actionButton('detail', { 'data-appointment': row.cita_id, 'aria-label': 'Ver detalle de la cita ' + row.cita_id })}</td></tr>
-  `).join('') || '<tr><td colspan="5" class="empty">Sin citas para este filtro.</td></tr>'
-  $('pages-caption').textContent = total ? `${first + 1}–${Math.min(first + pageSize, total)} de ${total}` : '0 citas'
-  $('prev').disabled = first === 0
-  $('next').disabled = first + pageSize >= total
+  `).join('') || '<tr><td colspan="6" class="empty">Sin citas para este filtro.</td></tr>'
+  renderPagination('', page, total, '0 citas')
 }
 
 function openOffer(id) {
@@ -396,17 +386,38 @@ function render() {
   if (offerDialog.open) renderOffers()
   renderReport()
   renderWorkspaces()
-  $('waiting-rows').innerHTML = state.waiting.filter((row) => !$('center').value || row.centro_id === $('center').value)
-    .sort(waitingOrder).map((row) => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(row.especialidad)}</td>
-      <td><span class="pill priority-${esc(row.prioridad.toLowerCase())}">${esc(row.prioridad)}</span></td><td>${asDate(esc(row.fecha_ingreso))}</td><td>${esc(row.centro_id)}</td></tr>`).join('')
-      || '<tr><td colspan="5" class="empty">Sin pacientes en espera para este centro.</td></tr>'
+  renderWaiting()
+}
+
+function renderWaiting() {
+  if (!view) return
+  const center = $('center').value
+  const patient = normalizePatientCode($('waiting-search').value)
+  const rows = state.waiting.filter(row =>
+    (!center || row.centro_id === center) &&
+    (!patient || normalizePatientCode(row.paciente_id).includes(patient))
+  ).sort(waitingOrder)
+  const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
+  waitingPage = Math.min(waitingPage, lastPage)
+  const first = waitingPage * pageSize
+  renderPagination('waiting-', waitingPage, rows.length, '0 pacientes')
+  $('waiting-rows').innerHTML = rows.slice(first, first + pageSize).map((row) => `
+    <tr>
+      <td class="whitespace-nowrap font-bold tabular-nums"><span class="block text-xs font-normal text-muted md:hidden">Ingreso</span>${asDate(esc(row.fecha_ingreso))}</td>
+      <td><strong>${esc(row.paciente_id)}</strong></td>
+      <td>${esc(row.especialidad)}</td>
+      <td>${esc(row.centro_id)}</td>
+      <td><span class="pill priority-${esc(row.prioridad.toLowerCase())}"><i></i>${esc(row.prioridad)}</span></td>
+    </tr>
+  `).join('')
+      || '<tr><td colspan="5" class="empty">No hay pacientes en espera que coincidan con los filtros.</td></tr>'
 }
 
 function selectView(view) {
   $('slot-outcome').hidden = true
   const info = {
     agenda: ['Agenda', 'Agenda médica', 'Gestiona citas y recupera cupos para pacientes en lista de espera.'],
-    waiting: ['Lista de espera', 'Lista de espera', 'Consulta quién está esperando un cupo por especialidad y centro.'],
+    waiting: ['Lista de espera', 'Lista de espera', 'Pacientes ordenados por prioridad clínica y, a igual prioridad, por fecha de ingreso.'],
     report: ['Panel de jefatura', 'Panel de jefatura', 'Revisa la recuperación de cupos, los recordatorios y el historial de ofertas.'],
   }
   document.querySelectorAll('[data-view]').forEach((button) => {
@@ -486,9 +497,17 @@ $('reset-dates').addEventListener('click', () => {
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
 $('next').addEventListener('click', () => { page++; refresh() })
 $('prev').addEventListener('click', () => { page--; refresh() })
-$('center').addEventListener('change', render)
+$('waiting-next').addEventListener('click', () => { waitingPage++; renderWaiting() })
+$('waiting-prev').addEventListener('click', () => { waitingPage--; renderWaiting() })
+function filterWaiting() {
+  waitingPage = 0
+  renderWaiting()
+}
+$('center').addEventListener('change', filterWaiting)
+$('waiting-search').addEventListener('input', filterWaiting)
 function selectProfile() {
   const isManager = $('profile').value === 'jefa'
+  $('area').textContent = isManager ? 'Jefatura' : 'Admisión'
   $('reset-demo').hidden = isManager
   for (const button of document.querySelectorAll('[data-view]')) {
     button.hidden = (button.dataset.view === 'report') !== isManager
@@ -502,7 +521,7 @@ $('reset-demo').addEventListener('click', async () => {
   const confirmButton = $('btn-session').content.firstElementChild
   const cancelButton = $('btn-cancel').content.firstElementChild
   const { isConfirmed } = await Swal.fire({
-    title: '¿Iniciar una nueva sesión?',
+    title: '¿Reiniciar la demo?',
     text: 'La agenda volverá a su estado inicial. La jefa podrá consultar las ofertas anteriores en su panel.',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     showCancelButton: true,
@@ -534,12 +553,14 @@ $('reset-demo').addEventListener('click', async () => {
   appointmentGroup = 'scheduled'
   resetDates()
   $('patient-search').value = ''
+  $('waiting-search').value = ''
   page = 0
+  waitingPage = 0
   for (const [id, value] of Object.entries({ specialty: '', professional: '', box: '', center: '' })) $(id).value = value
   selectView('agenda')
   save()
   refresh()
-  announce('Nueva sesión iniciada.')
+  announce('Demo reiniciada.')
 })
 $('rows').addEventListener('click', (event) => {
   const button = event.target.closest('[data-appointment]')

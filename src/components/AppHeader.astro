@@ -1,0 +1,24 @@
+---
+import UCChristus from '../assets/uc-christus.svg'
+import Button from './ui/Button.astro'
+import Icon from './ui/Icon.astro'
+import IconButton from './ui/IconButton.astro'
+---
+<header class="app-header bg-panel">
+  <div class="page-width">
+    <UCChristus class="institution" role="img" aria-label="UC CHRISTUS" />
+    <strong class="text-base tracking-tight text-accent sm:text-2xl">Cupo Clínico</strong>
+    <div class="profile-controls">
+      <Button id="reset-demo" action="session" />
+      <label class="select-field"><span class="max-[26rem]:sr-only">Perfil</span>
+        <select id="profile" aria-label="Perfil de usuario">
+          <option value="secretaria">Secretaria</option>
+          <option value="jefa">Jefa</option>
+        </select>
+      </label>
+      <IconButton id="theme-toggle" action="theme" aria-pressed="false" placement="end">
+        <Fragment slot="icon"><Icon name="weather-night" class="moon" /><Icon name="white-balance-sunny" class="sun" /></Fragment>
+      </IconButton>
+    </div>
+  </div>
+</header>

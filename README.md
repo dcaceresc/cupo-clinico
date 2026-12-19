@@ -23,12 +23,12 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 2. En **Confirmadas y llegadas**, selecciona el 17 de diciembre de 2026 en **Desde** y **Hasta** y filtra por Cardiología. Abre la cita de las 10:00 de **PAC-200**, indica el 17 de diciembre a las 08:55 y pulsa **Cancelar cita**.
 3. Al liberarse el cupo se abre **Gestión de cupos**. Pulsa **Cancelar** o Escape para dejar la oferta pendiente. La pestaña **★ Cupos disponibles** reúne todos los cupos pendientes de la sesión, incluso si hay filtros activos en la agenda. Pulsa **Ver ofertas** para retomar la llamada y revisa la prioridad y la fecha de ingreso de **PAC-022**. Registra el rechazo y después la aceptación de **PAC-014**. La nueva cita aparecerá confirmada en la agenda. La pestaña desaparece cuando se resuelve la última oferta.
 4. Cambia el perfil a **Jefa** para revisar los cupos liberados y recuperados, las causas de pérdida y los recordatorios. En el mismo panel, **Historial de ofertas** muestra cada paciente, la hora de la oferta y su respuesta. Puedes consultar sesiones anteriores sin cambiar las métricas de la sesión actual.
-5. Vuelve a **Secretaria** para continuar en la misma agenda. Para repetir el recorrido, elige **Nueva sesión**. Si registras la cancelación a las 09:30, el sistema la clasificará como tardía.
+5. Vuelve a **Secretaria** para continuar en la misma agenda. Para repetir el recorrido, elige **Reiniciar demo** junto al selector de perfil. Si registras la cancelación a las 09:30, el sistema la clasificará como tardía.
 
 ## Stack y decisiones
 
 - Astro, Tailwind CSS 4 y JavaScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
-- La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada mientras su contenido siga igual. La interfaz solicita siete citas por página. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. El almacenamiento de la demo todavía lee el JSON completo de cada sesión guardada. Para producción convendría consultar por centro y fecha con un índice de base de datos.
+- La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada mientras su contenido siga igual. La interfaz solicita siete citas por página. La lista de espera se pagina en el navegador en grupos de siete pacientes después de filtrar por centro y código de paciente y ordenar por prioridad y antigüedad. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. El almacenamiento de la demo todavía lee el JSON completo de cada sesión guardada. Para producción convendría consultar por centro y fecha con un índice de base de datos.
 - Las transiciones siguen el flujo del enunciado. La inasistencia requiere una hora posterior al inicio de la cita. Si la hora inicial de la demo es anterior o igual al inicio, el botón muestra y usa la hora de término. Puedes indicar otra hora posterior al inicio. Una cancelación puede generar una oferta desde los 60 minutos de anticipación.
 - Las ofertas se ordenan por prioridad e ingreso. Si hay empate exacto, se usa el identificador. Las citas de reemplazo conservan profesional, box, código de especialidad, código de consulta y horario. La aceptación valida de nuevo disponibilidad del paciente y el box, incluidos tramos que se superponen.
 - Se conserva la cita cancelada y se crea otra al reasignar. El registro de ofertas guarda el momento de contacto y de respuesta con el perfil Secretaria. La API carece de operaciones para borrar ofertas. Si dos clientes intentan guardar sobre la misma versión de la sesión, una operación recibe un conflicto y actualiza su agenda.
@@ -37,7 +37,9 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 ## Identidad visual
 
-La cabecera presenta el logotipo y el eslogan una sola vez, siguiendo las capturas de referencia de UC CHRISTUS. El eslogan usa Montserrat con un espaciado de 0,28 em. Astro incluye el [SVG del logotipo](https://github.com/josecastrod/Portafolio/blob/44f71ff102a91f61bb997250451e199acb1d0857/img/logo-ucchristus.svg) dentro del HTML para que se vea también sin conexión. La marca pertenece a UC CHRISTUS. Cupo Clínico es una demo independiente con datos ficticios. Consulta los [lineamientos de uso de marca](https://www.ucchristus.cl/informacion/uso-de-marca).
+La agenda es la vista inicial de Secretaría. La navegación horizontal permite pasar a la lista de espera y deja más espacio para comparar las columnas de la agenda. En pantallas pequeñas, la cabecera se organiza en varias filas y la barra se desplaza horizontalmente. El selector de perfil abre el panel de Jefatura sin reiniciar la sesión. El pie identifica los datos ficticios y ofrece acceso a la documentación de la API cuando se usa el servidor.
+
+La cabecera muestra solo el logotipo de UC CHRISTUS. En modo claro usa azul y morado. En modo oscuro usa la versión blanca directamente sobre el fondo de la cabecera, según las referencias de marca compartidas. Astro incluye el [SVG del logotipo](https://github.com/josecastrod/Portafolio/blob/44f71ff102a91f61bb997250451e199acb1d0857/img/logo-ucchristus.svg) dentro del HTML para que se vea también sin conexión. La marca pertenece a UC CHRISTUS. Cupo Clínico es una demo independiente con datos ficticios. Consulta los [lineamientos de uso de marca](https://www.ucchristus.cl/informacion/uso-de-marca).
 
 ## Botones y acciones
 
@@ -47,7 +49,7 @@ La paleta sigue las muestras visuales del sistema de diseño UC CHRISTUS compart
 
 | Variante | Uso | Color base |
 | --- | --- | --- |
-| Azul sólido | Confirmar, aceptar, marcar atendida, registrar llegada, ver ofertas e iniciar sesión nueva | `#0A6BE4` |
+| Azul sólido | Confirmar, aceptar, marcar atendida, registrar llegada, ver ofertas y reiniciar la demo | `#0A6BE4` |
 | Morado sólido | Ver el detalle de una cita | `#872899` |
 | Morado con borde | Registrar rechazo o llamada sin respuesta | `#872899` |
 | Alerta con borde | Marcar inasistencia | `#A36C0C` |
