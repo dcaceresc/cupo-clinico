@@ -6,7 +6,7 @@ import test from 'node:test'
 import { agendaAPI } from '../server/agenda-api.mjs'
 import { fileStore } from '../server/store.mjs'
 
-test('La API guarda ofertas, impide borrarlas y rechaza cambios concurrentes obsoletos', async () => {
+test('R5: persist offers and reject deletion and stale concurrent changes', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'cupo-api-'))
   try {
     const api = agendaAPI(fileStore(directory))
@@ -47,7 +47,7 @@ test('La API guarda ofertas, impide borrarlas y rechaza cambios concurrentes obs
 const read = agendaAPI(null)
 const get = query => read(new Request('http://localhost/api/agenda?' + query))
 
-test('La agenda filtra antes de paginar y conserva el informe global', async () => {
+test('Filter appointments before pagination and preserve the global report', async () => {
   const range = 'desde=2026-12-16&hasta=2026-12-18&limit=20'
   const first = await (await get(range)).json()
   const second = await (await get(range + '&page=2')).json()
@@ -65,7 +65,7 @@ test('La agenda filtra antes de paginar y conserva el informe global', async () 
   assert.deepEqual(empty.state.agenda, [])
 })
 
-test('Historial incluye todas las fechas y admite fechas personalizadas', async () => {
+test('Include all dates in history by default and support custom ranges', async () => {
   const history = await (await get('group=history')).json()
   assert.equal(history.pagination.desde, null)
   assert.equal(history.pagination.hasta, null)
@@ -75,12 +75,12 @@ test('Historial incluye todas las fechas y admite fechas personalizadas', async 
   assert.ok(next.state.agenda.every(row => row.fecha_hora >= '2026-12-17'))
 })
 
-test('Rechaza fechas imposibles, rangos invertidos y paginación inválida', async () => {
+test('Reject invalid dates, reversed ranges and invalid pagination', async () => {
   for (const query of ['desde=2026-02-30', 'desde=2026-12-16&hasta=2026-12-15', 'page=0', 'limit=101', 'limit=1.5', 'group=x'])
     assert.equal((await get(query)).status, 400, query)
 })
 
-test('Cada límite de fecha se puede aplicar por separado', async () => {
+test('Apply each date bound independently', async () => {
   const before = await (await get('hasta=2026-12-16')).json()
   const after = await (await get('desde=2026-12-17')).json()
   assert.equal(before.pagination.total, 1)
