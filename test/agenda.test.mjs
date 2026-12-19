@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { cancel, candidates, initialState, respond, risk, scenarios, transition } from '../src/lib/agenda.mjs'
+import { agendaReader, parseQuery } from '../src/lib/agenda-query.mjs'
+import { absenceTime, reference, cancel, candidates, initialState, respond, risk, transition } from '../src/lib/agenda.mjs'
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)))
 const data = read('../src/data/demo.json')
@@ -22,7 +23,7 @@ test('CA1: orden de prioridad y antigüedad, sin ofrecer a otro centro', () => {
 test('CA2: el rechazo registra y ofrece al siguiente, y aceptar conserva la cita original', () => {
   const state = initialState(data)
   const id = 'CIT-0068'
-  assert.equal(cancel(state, id, scenarios[id].early), true)
+  assert.equal(cancel(state, id, '2026-12-17 08:55'), true)
   assert.equal(state.recoveries[id].offers.at(-1).paciente_id, examples.CA2.ofertas[0].paciente_id)
   assert.equal(respond(state, id, 'rejected'), true)
   assert.equal(state.recoveries[id].offers.length, examples.CA2.esperado_ofertas_registradas)
@@ -97,7 +98,7 @@ test('R1/R2: respeta la secuencia, y no asistió no libera el cupo', () => {
 test('R5/R6: registra una llamada sin respuesta y protege el box frente a cruces', () => {
   const state = initialState(data)
   const id = 'CIT-0068'
-  assert.equal(cancel(state, id, scenarios[id].early), true)
+  assert.equal(cancel(state, id, '2026-12-17 08:55'), true)
   const at = '2026-12-17 08:58'
   assert.equal(respond(state, id, 'unanswered', at), true)
   assert.equal(state.recoveries[id].offers[0].respondedAt, at)
@@ -107,4 +108,39 @@ test('R5/R6: registra una llamada sin respuesta y protege el box frente a cruces
   assert.equal(respond(state, id, 'accepted', at), false)
   assert.equal(state.recoveries[id].offers.at(-1).reply, 'pending')
   assert.equal(original(state, id + '-R'), undefined)
+})
+
+test('La inasistencia usa el término de la cita si la hora inicial de la demo es anterior', () => {
+  for (const status of ['agendada', 'confirmada']) {
+    const state = initialState(data)
+    const row = original(state, 'CIT-0049')
+    row.estado = status
+    assert.equal(absenceTime(row, '2026-12-16 14:05'), '2026-12-16 14:05')
+    assert.equal(transition(state, row.cita_id, 'no_asistio', row.fecha_hora), false)
+    const at = absenceTime(row, reference)
+    assert.equal(at, '2026-12-16 14:30')
+    assert.equal(transition(state, row.cita_id, 'no_asistio', at), true)
+    assert.equal(state.events[0].at, at)
+    assert.deepEqual(state.recoveries, {})
+  }
+})
+
+test('Gestión muestra solo ofertas abiertas y conserva el historial tras aceptar', () => {
+  const state = initialState(data)
+  const read = agendaReader(data)
+  const view = () => read(state)(parseQuery(new URLSearchParams()))
+  const id = 'CIT-0068'
+  assert.ok(cancel(state, id, '2026-12-17 08:55'))
+  assert.ok(cancel(state, 'CIT-0049', '2026-12-16 13:30'))
+  assert.deepEqual(view().slots.map(row => row.cita_id), [id])
+  assert.ok(respond(state, id, 'rejected'))
+  assert.equal(view().slots.length, 1)
+  assert.ok(cancel(state, 'CIT-0054', reference))
+  assert.equal(view().slots.length, 2)
+  assert.ok(respond(state, id, 'accepted'))
+  assert.deepEqual(view().slots.map(row => row.cita_id), ['CIT-0054'])
+  assert.ok(respond(state, 'CIT-0054', 'accepted'))
+  assert.deepEqual(view().slots, [])
+  assert.equal(view().state.recoveries[id].offers.at(-1).reply, 'accepted')
+  assert.equal(original(state, id + '-R').estado, 'confirmada')
 })

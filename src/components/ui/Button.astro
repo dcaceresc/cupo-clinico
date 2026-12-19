@@ -1,0 +1,13 @@
+---
+import { buttons } from '../../lib/button-config.mjs'
+const { action, class: extra, iconOnly = false, type = 'button', ...attrs } = Astro.props
+const config = buttons[action]
+const { icon: Icon, variant } = config
+const { label = config.label, size = config.size ?? 'md', ...rest } = attrs
+---
+<button type={type} class:list={['btn', 'btn-' + variant, 'btn-' + size, { 'btn-icon': iconOnly }, extra]}
+  aria-label={iconOnly ? label : undefined} {...rest}>
+  <slot name="icon"><Icon aria-hidden="true" /></slot>
+  {!iconOnly && <span class="btn-label">{label}</span>}
+  <slot />
+</button>

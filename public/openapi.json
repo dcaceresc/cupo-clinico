@@ -2,14 +2,25 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API de Cupo Clínico",
-    "version": "1.0.0",
+    "version": "2.0.0",
     "description": "Agenda ambulatoria y reasignación de cupos con datos ficticios. La fecha de referencia de la demo es 2026-12-16 12:00. Las fechas y horas se envían en hora local simulada."
   },
   "servers": [{ "url": "/", "description": "Servidor de la aplicación" }],
   "tags": [{ "name": "Agenda" }],
   "paths": {
     "/api/agenda": {
-      "parameters": [{ "$ref": "#/components/parameters/Workspace" }],
+      "parameters": [
+        { "$ref": "#/components/parameters/Workspace" },
+        { "name": "desde", "in": "query", "description": "Primer día incluido. Omítelo para incluir todas las fechas anteriores.", "schema": { "type": "string", "format": "date" } },
+        { "name": "hasta", "in": "query", "description": "Último día incluido. Omítelo para incluir todas las fechas posteriores.", "schema": { "type": "string", "format": "date" } },
+        { "name": "group", "in": "query", "schema": { "type": "string", "enum": ["scheduled", "confirmed", "history"], "default": "scheduled" } },
+        { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
+        { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
+        { "name": "patient", "in": "query", "description": "Código de paciente completo o parcial", "schema": { "type": "string" } },
+        { "name": "specialty", "in": "query", "schema": { "type": "string" } },
+        { "name": "professional", "in": "query", "schema": { "type": "string" } },
+        { "name": "box", "in": "query", "schema": { "type": "string" } }
+      ],
       "get": {
         "tags": ["Agenda"],
         "operationId": "consultarAgenda",
@@ -17,7 +28,7 @@
         "description": "Omite workspace para consultar los datos iniciales con versión 0. Envía el UUID de una sesión para consultar su estado guardado.",
         "responses": {
           "200": { "$ref": "#/components/responses/Agenda" },
-          "400": { "description": "UUID de sesión inválido", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Sesión o parámetros de consulta inválidos", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Sesión inexistente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "503": { "description": "Almacenamiento no disponible", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
         }
@@ -41,19 +52,19 @@
               "examples": {
                 "cancelarCardiologia": {
                   "summary": "Cancelar Cardiología con 65 minutos de anticipación",
-                  "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 08:55", "actor": "Camila Soto", "version": 0 }
+                  "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 08:55", "version": 0 }
                 },
                 "cancelacionTardia": {
                   "summary": "Cancelar Cardiología con 30 minutos de anticipación",
-                  "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 09:30", "actor": "Camila Soto", "version": 0 }
+                  "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 09:30", "version": 0 }
                 },
                 "confirmarCita": {
                   "summary": "Confirmar la cita de PAC-052",
-                  "value": { "action": "transition", "status": "confirmada", "id": "CIT-0049", "at": "2026-12-16 12:00", "actor": "Camila Soto", "version": 0 }
+                  "value": { "action": "transition", "status": "confirmada", "id": "CIT-0049", "at": "2026-12-16 12:00", "version": 0 }
                 },
                 "rechazarOferta": {
                   "summary": "Rechazar la primera oferta de Cardiología en la sesión creada",
-                  "value": { "action": "respond", "reply": "rejected", "id": "CIT-0068", "at": "2026-12-17 09:00", "actor": "Camila Soto", "version": 1 }
+                  "value": { "action": "respond", "reply": "rejected", "id": "CIT-0068", "at": "2026-12-17 09:00", "version": 1 }
                 }
               }
             }
@@ -61,7 +72,7 @@
         },
         "responses": {
           "200": { "$ref": "#/components/responses/Agenda" },
-          "400": { "description": "UUID, JSON o acción inválidos", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
+          "400": { "description": "Consulta, UUID, JSON o acción inválidos", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "404": { "description": "Sesión inexistente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "409": { "description": "Versión obsoleta. Consulta el estado antes de reintentar", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "413": { "description": "Solicitud demasiado grande", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
@@ -78,17 +89,33 @@
     },
     "responses": {
       "Agenda": {
-        "description": "Estado completo de la agenda, lista de espera e historial",
+        "description": "Página de citas, lista de espera e historial",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Sesion" } } }
       }
     },
     "schemas": {
       "Sesion": {
         "type": "object",
-        "required": ["version", "state"],
+        "required": ["version", "state", "pagination"],
         "properties": {
           "workspace": { "type": "string", "format": "uuid" },
           "version": { "$ref": "#/components/schemas/Version" },
+          "pagination": {
+            "type": "object",
+            "properties": {
+              "desde": { "type": ["string", "null"], "format": "date" },
+              "hasta": { "type": ["string", "null"], "format": "date" },
+              "group": { "type": "string" },
+              "page": { "type": "integer" },
+              "limit": { "type": "integer" },
+              "total": { "type": "integer" },
+              "counts": { "type": "object", "additionalProperties": { "type": "integer" } }
+            }
+          },
+          "appointment": { "$ref": "#/components/schemas/Cita" },
+          "filters": { "type": "object" },
+          "slots": { "description": "Cupos con una oferta pendiente de respuesta.", "type": "array", "items": { "type": "object" } },
+          "report": { "type": "object" },
           "state": {
             "type": "object",
             "required": ["agenda", "waiting", "recoveries", "events"],
@@ -104,6 +131,7 @@
       "Cita": {
         "type": "object",
         "properties": {
+          "risk": { "type": "boolean" },
           "cita_id": { "type": "string" },
           "fecha_hora": { "$ref": "#/components/schemas/HoraSimulada" },
           "duracion_min": { "type": "integer" },
@@ -163,42 +191,39 @@
       },
       "Cancelacion": {
         "type": "object",
-        "required": ["action", "id", "at", "actor", "version"],
+        "required": ["action", "id", "at", "version"],
         "properties": {
           "action": { "type": "string", "const": "cancel" },
           "id": { "type": "string", "description": "Identificador de la cita." },
           "at": { "$ref": "#/components/schemas/HoraSimulada" },
-          "actor": { "$ref": "#/components/schemas/Secretaria" },
           "version": { "$ref": "#/components/schemas/Version" }
         }
       },
       "Transicion": {
         "type": "object",
-        "required": ["action", "id", "at", "actor", "version", "status"],
+        "required": ["action", "id", "at", "version", "status"],
         "properties": {
           "action": { "type": "string", "const": "transition" },
           "id": { "type": "string", "description": "Identificador de la cita." },
           "at": { "$ref": "#/components/schemas/HoraSimulada" },
-          "actor": { "$ref": "#/components/schemas/Secretaria" },
           "version": { "$ref": "#/components/schemas/Version" },
           "status": { "type": "string", "enum": ["confirmada", "llego", "atendida", "cancelada", "no_asistio"] }
         }
       },
       "RespuestaOferta": {
         "type": "object",
-        "required": ["action", "id", "actor", "version", "reply"],
+        "required": ["action", "id", "version", "reply"],
         "properties": {
           "action": { "type": "string", "const": "respond" },
           "id": { "type": "string", "description": "Identificador de la cita cuyo cupo se ofreció." },
           "at": { "$ref": "#/components/schemas/HoraSimulada", "description": "Si se omite se usa la hora de la oferta." },
-          "actor": { "$ref": "#/components/schemas/Secretaria" },
           "version": { "$ref": "#/components/schemas/Version" },
           "reply": { "type": "string", "enum": ["accepted", "rejected", "unanswered"] }
         }
       },
       "EstadoCita": { "type": "string", "enum": ["agendada", "confirmada", "llego", "atendida", "cancelada", "no_asistio"] },
       "Prioridad": { "type": "string", "enum": ["Alta", "Media", "Baja"] },
-      "Secretaria": { "type": "string", "enum": ["Camila Soto", "Valentina Rojas"] },
+      "Secretaria": { "type": "string", "description": "Perfil Secretaria. En sesiones anteriores puede figurar el nombre registrado originalmente." },
       "HoraSimulada": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}$", "examples": ["2026-12-17 08:55"] },
       "Version": { "type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Usa 0 para la primera acción." },
       "Error": { "type": "object", "required": ["message"], "properties": { "message": { "type": "string" } } }

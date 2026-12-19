@@ -1,7 +1,52 @@
-import data from '../data/demo.json'
-import { absenceCount, active, cancel, candidates, initialState, reference, respond, risk, routes, scenarios, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
+import Swal from 'sweetalert2'
+import { agendaReader, parseQuery } from './agenda-query.mjs'
+import { absenceTime, initialState, reference, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
+function setTooltip(button, label) {
+  button.setAttribute('aria-label', label)
+  button.querySelector('.btn-tooltip').textContent = label
+}
+
+function actionButton(action, attributes = {}, label) {
+  const button = $('btn-' + action).content.firstElementChild.cloneNode(true)
+  for (const [name, value] of Object.entries(attributes)) button.setAttribute(name, value)
+  if (label) button.querySelector('.btn-label').textContent = label
+  return button.outerHTML
+}
+
+const sidebarToggle = $('sidebar-toggle')
+function updateSidebarButton() {
+  const collapsed = document.documentElement.classList.contains('sidebar-collapsed')
+  sidebarToggle.setAttribute('aria-expanded', String(!collapsed))
+  setTooltip(sidebarToggle, collapsed ? 'Expandir barra lateral' : 'Colapsar barra lateral')
+}
+
+updateSidebarButton()
+sidebarToggle.addEventListener('click', () => {
+  const collapsed = document.documentElement.classList.toggle('sidebar-collapsed')
+  updateSidebarButton()
+  try {
+    localStorage.setItem('cupo-sidebar', collapsed ? 'collapsed' : 'expanded')
+  } catch { /* The layout still works without storage. */ }
+})
+
+const themeToggle = $('theme-toggle')
+
+function applyTheme(dark) {
+  document.documentElement.dataset.theme = dark ? 'dark' : 'light'
+  themeToggle.setAttribute('aria-pressed', String(dark))
+  setTooltip(themeToggle, dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro')
+}
+
+applyTheme(document.documentElement.dataset.theme === 'dark')
+themeToggle.addEventListener('click', () => {
+  applyTheme(document.documentElement.dataset.theme !== 'dark')
+  try {
+    localStorage.setItem('cupo-clinico-theme', document.documentElement.dataset.theme)
+  } catch { /* The selected theme still applies to this page. */ }
+})
+
 const offline = location.protocol === 'file:'
 $('api-docs-link').hidden = offline
 const storageKey = offline ? 'cupo-clinico-offline-v2' : 'cupo-clinico-workspace-v2'
@@ -10,16 +55,40 @@ let workspace
 let version = 0
 let busy = false
 let loading
-const apiURL = () => '/api/agenda' + (workspace ? '?workspace=' + encodeURIComponent(workspace) : '')
+const data = offline ? JSON.parse($('offline-data').textContent) : { agenda: [], lista_espera: [] }
+const snapshot = offline && agendaReader(data)
+let view
+let requestId = 0
 const pageSize = 7
-const icon = (name) => `<svg aria-hidden="true"><use href="#${name}"></use></svg>`
+const icon = (name) => $('icon-' + name).innerHTML
 const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
 })[character])
 const pill = (status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
 const asDate = (date) => date.slice(0, 10).split('-').reverse().join('/')
 let state = restore()
-let day = '16'
+const dateFrom = $('date-from')
+const dateTo = $('date-to')
+let appointmentGroup = 'scheduled'
+let showingSlots = false
+const offerDialog = $('offer-dialog')
+function resetDates() {
+  dateFrom.value = ''
+  dateTo.value = ''
+}
+resetDates()
+
+function params() {
+  const query = new URLSearchParams({ group: appointmentGroup, page: page + 1, limit: pageSize })
+  if (dateFrom.value) query.set('desde', dateFrom.value)
+  if (dateTo.value) query.set('hasta', dateTo.value)
+  if (workspace) query.set('workspace', workspace)
+  for (const id of ['specialty', 'professional', 'box', 'patient-search']) {
+    if ($(id).value) query.set(id === 'patient-search' ? 'patient' : id, $(id).value)
+  }
+  return query
+}
+
 let page = 0
 let focusedAppointment
 
@@ -97,39 +166,74 @@ function feedback(message = '') {
   $('api-feedback').textContent = message
 }
 
-async function sync() {
-  if (offline || !workspace) return
-  try {
-    const response = await fetch(apiURL())
-    if (response.status === 404) {
-      workspace = undefined
-      version = 0
-      state = initialState(data)
-      change('Se abrió una sesión nueva.')
-      return
+function receive(payload) {
+  view = payload
+  if (!offline) {
+    state = payload.state
+    version = payload.version
+    workspace = payload.workspace
+  }
+  if (payload.appointment) focusedAppointment = payload.appointment
+  for (const [id, values] of Object.entries(view.filters)) {
+    if ($(id).options.length === 1) {
+      for (const value of values) $(id).add(new Option(value, value))
     }
-    const payload = await response.json()
-    if (!response.ok) throw new Error(payload.message)
-    ;({ state, version, workspace } = payload)
-    change('Agenda cargada.')
+  }
+}
+
+async function sync() {
+  const id = ++requestId
+  feedback()
+  $('rows').replaceChildren()
+  $('pages-caption').textContent = 'Cargando citas…'
+  $('next').disabled = $('prev').disabled = true
+  try {
+    if (offline) receive(snapshot(state)(parseQuery(params())))
+    else {
+      const response = await fetch('/api/agenda?' + params())
+      const payload = await response.json()
+      if (id !== requestId) return
+      if (response.status === 404 && workspace) {
+        workspace = undefined
+        save()
+        return sync()
+      }
+      if (!response.ok) throw new Error(payload.message)
+      receive(payload)
+    }
+    render()
   } catch (error) {
+    if (id !== requestId) return
+    $('pages-caption').textContent = 'Agenda no disponible'
     feedback(error.message || 'No se pudo cargar la agenda.')
   }
 }
 
-async function perform(input) {
-  if (busy) return false
+let searchTimer
+function refresh() {
+  clearTimeout(searchTimer)
+  loading = sync()
+}
+
+async function perform(input, trigger) {
+  if (busy || $('profile').value !== 'secretaria') return false
   busy = true
-  input.actor = $('actor').value
+  const controls = trigger.closest('dialog').querySelectorAll('button:enabled, input:enabled')
+  trigger.setAttribute('aria-busy', 'true')
+  controls.forEach(control => { control.disabled = true })
+  $('profile').disabled = true
   feedback()
   try {
     await loading
     if (offline) {
-      if (input.action === 'cancel') return cancel(state, input.id, input.at, input.actor)
-      if (input.action === 'respond') return respond(state, input.id, input.reply, input.at, input.actor)
-      return transition(state, input.id, input.status, input.at, input.actor)
+      const changed = input.action === 'respond'
+        ? respond(state, input.id, input.reply, input.at)
+        : transition(state, input.id, input.status, input.at)
+      if (changed) receive(snapshot(state)(parseQuery(params()), input.id))
+      return changed
     }
-    const response = await fetch(apiURL(), {
+    const query = params()
+    const response = await fetch('/api/agenda?' + query, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...input, version }),
@@ -137,85 +241,125 @@ async function perform(input) {
     const payload = await response.json()
     if (response.status === 409) await sync()
     if (!response.ok) throw new Error(payload.message)
-    ;({ state, version, workspace } = payload)
+    const filtersChanged = query.toString() !== params().toString()
+    requestId++
+    receive(payload)
+    save()
+    if (filtersChanged) await sync()
     return true
   } catch (error) {
     feedback(error.message || 'No se pudo guardar el cambio.')
     return false
   } finally {
+    trigger.removeAttribute('aria-busy')
+    controls.forEach(control => { control.disabled = false })
     busy = false
+    $('profile').disabled = false
   }
-}
-
-const specialties = Array.from(new Set(data.agenda.map((row) => row.especialidad))).sort((a, b) => a.localeCompare(b, 'es'))
-for (const specialty of specialties) $('specialty').add(new Option(specialty, specialty))
-for (const [id, key] of [['professional', 'profesional_id'], ['box', 'box']]) {
-  for (const value of [...new Set(data.agenda.map((row) => row[key]))].sort()) $(id).add(new Option(value, value))
 }
 
 function renderAgenda() {
-  const matches = state.agenda.filter((row) => row.fecha_hora.slice(8, 10) === day
-    && (!$('specialty').value || row.especialidad === $('specialty').value)
-    && (!$('professional').value || row.profesional_id === $('professional').value)
-    && (!$('box').value || row.box === $('box').value))
-    .sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora) || a.cita_id.localeCompare(b.cita_id))
-  page = Math.min(page, Math.max(0, Math.ceil(matches.length / pageSize) - 1))
+  const { counts, page: current, total } = view.pagination
+  page = current - 1
+  $('reset-dates').disabled = !dateFrom.value && !dateTo.value
+  for (const button of document.querySelectorAll('[data-group]')) {
+    button.querySelector('span').textContent = counts[button.dataset.group]
+  }
   const first = page * pageSize
-  $('rows').innerHTML = matches.slice(first, first + pageSize).map((row) => `
-    <tr><td class="time">${esc(row.fecha_hora.slice(11))}<small>${esc(row.duracion_min)} min</small></td>
+  $('rows').innerHTML = view.state.agenda.map((row) => `
+    <tr><td class="whitespace-nowrap font-semibold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(esc(row.fecha_hora))} · ${esc(row.duracion_min)} min</small></td>
     <td><strong>${esc(row.especialidad)}</strong><small>${esc(row.paciente_id)}
-      ${risk(data.historial_asistencia, row.paciente_id) ? '<span class="risk-mark">Riesgo de inasistencia</span>' : ''}</small></td>
+      ${row.risk ? '<span class="risk-mark">Riesgo de inasistencia</span>' : ''}</small></td>
     <td><strong>${esc(row.profesional_id)}</strong><small>Box ${esc(row.box)}</small></td><td>${pill(row.estado)}</td>
-    <td><button class="row-button" data-appointment="${esc(row.cita_id)}" type="button" aria-label="Ver cita ${esc(row.cita_id)}">${icon('chevron')}</button></td></tr>
+    <td>${actionButton('detail', { 'data-appointment': row.cita_id, 'aria-label': 'Ver detalle de la cita ' + row.cita_id })}</td></tr>
   `).join('') || '<tr><td colspan="5" class="empty">Sin citas para este filtro.</td></tr>'
-  $('count').textContent = `${matches.length} citas`
-  $('pages-caption').textContent = matches.length ? `${first + 1}–${Math.min(first + pageSize, matches.length)} de ${matches.length}` : '0 citas'
+  $('pages-caption').textContent = total ? `${first + 1}–${Math.min(first + pageSize, total)} de ${total}` : '0 citas'
   $('prev').disabled = first === 0
-  $('next').disabled = first + pageSize >= matches.length
-  document.querySelectorAll('[data-day]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.day === day)))
+  $('next').disabled = first + pageSize >= total
 }
 
-function renderSimulation() {
-  const id = $('scenario').value
-  const appointment = state.agenda.find((row) => row.cita_id === id)
-  const recovery = state.recoveries[id]
-  const actions = '<div class="sim-actions"><button class="primary wide" type="button" data-sim="early">Simular cancelación ' + icon('arrow') + '</button><button class="secondary-button wide" type="button" data-sim="late">Probar cancelación tardía</button></div>'
-  let body
-  if (!recovery && scenarios[id] && ['agendada', 'confirmada'].includes(appointment.estado)) {
-    const eligible = candidates(state, appointment)
-    body = `<div class="sim-callout"><strong>${eligible.length} pacientes elegibles</strong><p>La oferta se hace por prioridad y antigüedad, dentro del mismo centro y especialidad.</p></div>${actions}`
-  } else if (!recovery) {
-    body = '<div class="sim-callout"><strong>Cita fuera de la simulación</strong><p>Selecciona otra cita de ejemplo o reinicia la demo.</p></div>'
-  } else if (recovery.status === 'late') {
-    body = `<div class="sim-callout late"><strong>Cancelación tardía</strong><p>La cita se canceló a las ${esc(recovery.at.slice(11))}. Quedaba menos de una hora y el cupo no entró a la lista de ofertas.</p></div>`
-  } else {
-    const finalOffer = recovery.offers.at(-1)
-    const titles = { open: 'Oferta en curso', assigned: 'Cupo recuperado', exhausted: 'Cupo sin reasignar' }
-    const description = {
-      open: `Oferta a ${esc(finalOffer?.paciente_id)} por prioridad ${esc(finalOffer?.priority.toLowerCase())} e ingreso el ${asDate(esc(finalOffer?.entered))}.`,
-      assigned: `${esc(finalOffer?.paciente_id)} tiene una nueva cita confirmada en el mismo horario.`,
-      exhausted: 'La lista no tiene más pacientes elegibles para este cupo.',
-    }
-    body = `<div class="sim-callout ${recovery.status === 'assigned' ? 'success' : ''}"><strong>${titles[recovery.status]}</strong><p>${description[recovery.status]}</p></div>
-      <ol class="offer-list">${recovery.offers.map((offer) => `<li><span><strong>${esc(offer.paciente_id)}</strong><small>Prioridad ${esc(offer.priority.toLowerCase())}</small></span><span class="reply ${esc(offer.reply)}">${replies[offer.reply]}</span></li>`).join('')}</ol>
-      ${recovery.status === 'open' ? `<label class="date-field">Hora simulada de respuesta
-      <input id="reply-time" type="datetime-local" value="${esc(finalOffer.at.replace(' ', 'T'))}" min="${esc(finalOffer.at.replace(' ', 'T'))}" max="${esc(appointment.fecha_hora.replace(' ', 'T'))}"></label>
-      <div class="sim-actions reply-actions"><button class="secondary-button" type="button" data-sim="rejected">Rechaza</button><button class="secondary-button" type="button" data-sim="unanswered">No contesta</button><button class="primary" type="button" data-sim="accepted">Acepta</button></div>` : ''}`
+function openOffer(id) {
+  offerDialog.dataset.slotId = id
+  $('offer-feedback').textContent = ''
+  $('slot-outcome').hidden = true
+  renderOffers()
+  offerDialog.showModal()
+}
 
+function renderOffers() {
+  const id = offerDialog.dataset.slotId
+  const appointment = view.slots.find(row => row.cita_id === id)
+  if (!appointment) {
+    if (offerDialog.open) offerDialog.close()
+    return
   }
-  $('simulation').innerHTML = `
-    <div class="appointment-summary"><span class="metric-icon"><svg><use href="#clock"></use></svg></span><div><strong>${esc(appointment.fecha_hora.slice(11))} · ${esc(appointment.especialidad)}</strong><small>${esc(id)} · Box ${esc(appointment.box)} · ${esc(appointment.duracion_min)} min</small></div></div>
+  const recovery = state.recoveries[id]
+  const finalOffer = recovery.offers.at(-1)
+  const body = `<div class="callout"><strong>Oferta en curso</strong>
+      <p>Oferta a ${esc(finalOffer.paciente_id)} por prioridad ${esc(finalOffer.priority.toLowerCase())} e ingreso el ${asDate(esc(finalOffer.entered))}.</p></div>
+      <ol class="offer-list">${recovery.offers.map((offer) => `<li><span><strong>${esc(offer.paciente_id)}</strong><small>Prioridad ${esc(offer.priority.toLowerCase())}</small></span><span class="reply ${esc(offer.reply)}">${replies[offer.reply]}</span></li>`).join('')}</ol>
+      <label class="date-field">Fecha y hora de respuesta
+      <input id="reply-time" required type="datetime-local" value="${esc(finalOffer.at.replace(' ', 'T'))}" min="${esc(finalOffer.at.replace(' ', 'T'))}" max="${esc(appointment.fecha_hora.replace(' ', 'T'))}"></label>
+      <div class="reply-actions">${$('reply-buttons').innerHTML}</div>`
+  $('offers').innerHTML = `
+    <div class="flex items-center gap-3 py-4"><span class="metric-icon">${icon('clock')}</span><div><strong>${asDate(appointment.fecha_hora)} · ${esc(appointment.fecha_hora.slice(11))} · ${esc(appointment.especialidad)}</strong><small>${esc(id)} · Box ${esc(appointment.box)} · ${esc(appointment.duracion_min)} min</small></div></div>
     ${body}`
 }
 
-function updateScenarioOptions() {
-  const selected = $('scenario').value
-  $('scenario').replaceChildren()
-  for (const id of new Set([...Object.keys(scenarios), ...Object.keys(state.recoveries)])) {
-    const row = state.agenda.find((item) => item.cita_id === id)
-    $('scenario').add(new Option(`${row.especialidad} · ${row.fecha_hora.slice(8, 10)} dic., ${row.fecha_hora.slice(11)}`, id))
+function selectSlots(active) {
+  showingSlots = active
+  $('available-slots').hidden = !active
+  $('appointments').hidden = active
+  $('patient-filter').hidden = active
+  $('slots-tab').setAttribute('aria-pressed', String(active))
+  for (const button of document.querySelectorAll('[data-group]')) {
+    button.setAttribute('aria-pressed', String(!active && button.dataset.group === appointmentGroup))
   }
-  if (Array.from($('scenario').options).some((option) => option.value === selected)) $('scenario').value = selected
+}
+
+function updateSlots() {
+  const slots = view.slots
+  $('slots-tab').hidden = slots.length === 0
+  $('pending-count').textContent = slots.length
+  selectSlots(showingSlots && slots.length > 0)
+  $('slot-rows').innerHTML = slots.map(row => {
+    const offer = state.recoveries[row.cita_id].offers.at(-1)
+    return `<tr>
+      <td class="font-semibold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(row.fecha_hora)} · ${esc(row.duracion_min)} min</small></td>
+      <td><strong>${esc(row.especialidad)}</strong><small>${esc(row.cita_id)}</small></td>
+      <td>${esc(row.profesional_id)}<small>Box ${esc(row.box)}</small></td>
+      <td><strong>${esc(offer.paciente_id)}</strong><small>Prioridad ${esc(offer.priority)}</small></td>
+      <td>${actionButton('offers', { 'data-slot': row.cita_id })}</td>
+    </tr>`
+  }).join('')
+}
+
+$('slots-tab').addEventListener('click', () => selectSlots(true))
+$('slot-rows').addEventListener('click', event => {
+  const button = event.target.closest('[data-slot]')
+  if (button) openOffer(button.dataset.slot)
+})
+function deferOffer() {
+  if (busy) return
+  offerDialog.close()
+  $('slots-tab').focus()
+  announce('Oferta pendiente en Cupos disponibles.')
+}
+$('close-offer').addEventListener('click', deferOffer)
+$('cancel-offer').addEventListener('click', deferOffer)
+offerDialog.addEventListener('cancel', event => {
+  event.preventDefault()
+  deferOffer()
+})
+
+let noticeTimer
+function showOutcome(message, success = false) {
+  const notice = $('slot-outcome')
+  clearTimeout(noticeTimer)
+  notice.textContent = message
+  notice.className = 'callout mb-4 ' + (success ? 'success' : 'late')
+  notice.hidden = false
+  noticeTimer = setTimeout(() => { notice.hidden = true }, 5000)
 }
 
 function renderReport() {
@@ -225,14 +369,12 @@ function renderReport() {
     ['Recuperados', recoveries.filter((row) => row.status === 'assigned').length],
     ['Cancelaciones tardías', recoveries.filter((row) => row.status === 'late').length],
     ['Agotados sin reasignar', recoveries.filter((row) => row.status === 'exhausted').length],
-    ['Cancelaciones previas', data.agenda.filter((row) => row.estado === 'cancelada').length],
-    ['Inasistencias', state.agenda.filter((row) => row.estado === 'no_asistio').length],
+    ['Cancelaciones previas', view.report.previous],
+    ['Inasistencias', view.report.missed],
   ]
   $('report-metrics').innerHTML = metrics.map(([label, total]) =>
-    `<div class="metric"><div><p>${label}</p><strong>${total}</strong></div></div>`).join('')
-  const reminders = state.agenda.filter((row) => ['agendada', 'confirmada'].includes(row.estado) && row.fecha_hora >= reference)
-    .map((row) => ({ ...row, absences: absenceCount(data.historial_asistencia, row.paciente_id) }))
-    .filter((row) => row.absences >= 2).sort((a, b) => b.absences - a.absences || a.fecha_hora.localeCompare(b.fecha_hora))
+    `<div class="rounded-xl border border-line bg-canvas p-4"><div><p class="text-xs font-medium text-muted">${label}</p><strong class="mt-2 block text-2xl tabular-nums">${total}</strong></div></div>`).join('')
+  const { reminders } = view.report
   $('reminders').innerHTML = reminders.map((row) => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(row.fecha_hora)}</td><td>${esc(row.especialidad)}</td><td>${row.absences}</td></tr>`).join('')
     || '<tr><td colspan="4" class="empty">Sin citas pendientes con riesgo registrado.</td></tr>'
   $('offer-history').innerHTML = offerRows(state)
@@ -243,17 +385,15 @@ function offerRows(record) {
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
   return offers.map(([id, row]) =>
     `<tr><td>${esc(id)}</td><td>${esc(row.paciente_id)}</td><td>${esc(row.at)}</td><td>${replies[row.reply]}</td>
-    <td>${esc(row.respondedAt ?? '—')}</td><td>${esc(row.actor)}${row.answeredBy && row.answeredBy !== row.actor ? ' / ' + esc(row.answeredBy) : ''}</td></tr>`).join('')
-    || '<tr><td colspan="6" class="empty">Todavía no hay ofertas.</td></tr>'
+    <td>${esc(row.respondedAt ?? '—')}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="empty">Todavía no hay ofertas.</td></tr>'
 }
 
 function render() {
-  $('metric-scheduled').textContent = state.agenda.filter((row) => active.includes(row.estado) && row.fecha_hora >= reference).length
-  $('metric-missed').textContent = state.agenda.filter((row) => row.estado === 'no_asistio').length
-  $('metric-recovered').textContent = Object.values(state.recoveries).filter((row) => row.status === 'assigned').length
+  if (!view) return
   renderAgenda()
-  updateScenarioOptions()
-  renderSimulation()
+  updateSlots()
+  if (offerDialog.open) renderOffers()
   renderReport()
   renderWorkspaces()
   $('waiting-rows').innerHTML = state.waiting.filter((row) => !$('center').value || row.centro_id === $('center').value)
@@ -265,12 +405,13 @@ function render() {
 
 function eventRows(record) {
   return record.events.length
-    ? `<ol class="events">${record.events.map((entry) => `<li><span class="metric-icon purple">${icon('activity')}</span><div><strong>${esc(entry.label)}</strong>
-      <p>${esc(entry.appointment)} · ${esc(entry.detail)} · ${esc(entry.actor)}</p></div><time>${asDate(esc(entry.at))} · ${esc(entry.at.slice(11))}</time></li>`).join('')}</ol>`
-    : '<p class="empty">Todavía no hay actividad. Prueba una cancelación desde la agenda.</p>'
+    ? `<ol class="events">${record.events.map((entry) => `<li><span class="metric-icon">${icon('activity')}</span><div><strong>${esc(entry.label)}</strong>
+      <p>${esc(entry.appointment)} · ${esc(entry.detail)}</p></div><time>${asDate(esc(entry.at))} · ${esc(entry.at.slice(11))}</time></li>`).join('')}</ol>`
+    : '<p class="empty">Todavía no hay movimientos registrados.</p>'
 }
 
 function selectView(view) {
+  $('slot-outcome').hidden = true
   const info = {
     agenda: ['Agenda', 'Agenda médica', 'Gestiona citas y recupera cupos para pacientes en lista de espera.'],
     waiting: ['Lista de espera', 'Lista de espera', 'Consulta quién está esperando un cupo por especialidad y centro.'],
@@ -283,45 +424,111 @@ function selectView(view) {
     $(`${button.dataset.view}-view`).hidden = button.dataset.view !== view
   })
   ;['breadcrumb', 'title', 'subtitle'].forEach((id, index) => $(id).textContent = info[view][index])
-  $('metrics').hidden = view !== 'agenda'
-  $('launch').hidden = view !== 'agenda'
+
+}
+
+function updateAbsenceAction() {
+  const button = $('detail').querySelector('[data-status="no_asistio"]')
+  if (!button) return
+  const selected = $('action-time').value.replace('T', ' ')
+  const at = absenceTime(focusedAppointment, selected)
+  const label = $('btn-no_asistio').content.querySelector('.btn-label').textContent
+  button.querySelector('.btn-label').textContent = at !== selected
+    ? `${label} al finalizar · ${asDate(at)} ${at.slice(11)}`
+    : label
 }
 
 function renderDetail(feedback = '') {
-  const row = state.agenda.find((appointment) => appointment.cita_id === focusedAppointment)
+  const row = focusedAppointment
   const date = row.fecha_hora
-  const actions = { ...routes, atendida: ['no_asistio'] }
-  const labels = { confirmada: 'Confirmar', llego: 'Registrar llegada', atendida: 'Marcar atendida', no_asistio: 'Marcar inasistencia', cancelada: 'Cancelar cita' }
-  const flags = risk(data.historial_asistencia, row.paciente_id) ? '<p class="sim-callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
+  const actions = routes[row.estado] || []
+  const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
   const end = new Date(stamp(date) + row.duracion_min * 60_000).toISOString().slice(0, 16)
   const start = reference.replace(' ', 'T')
   const latest = end > start ? end : start
-  $('detail').innerHTML = `<div class="detail-body"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
+  $('detail').innerHTML = `<div class="detail-body p-6"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
     ${pill(row.estado)}${flags}
-    ${actions[row.estado] ? `<label class="date-field">Fecha y hora simuladas
-      <input id="action-time" type="datetime-local" value="${start}" min="${start}"></label>
-      <div class="time-presets"><button type="button" class="secondary-button" data-time="${start}">Fecha de referencia</button><button type="button" class="secondary-button" data-time="${latest}">Al terminar la cita</button></div>` : ''}
-    <div class="detail-actions">${(actions[row.estado] || []).map((status) => `<button type="button" class="secondary-button" data-status="${status}">${labels[status]}</button>`).join('')}
-    </div><p class="feedback" role="status">${esc(feedback)}</p></div>`
+    ${actions.length ? `<label class="date-field">Fecha y hora del registro
+      <input id="action-time" required type="datetime-local" value="${start}" min="${start}"></label>
+      <div class="time-presets">${actionButton('time', { 'data-time': start }, '16 dic., 12:00')}${actionButton('time', { 'data-time': latest })}</div>` : ''}
+    ${actions.length ? `<div class="detail-actions">${actions.map(status => actionButton(status)).join('')}</div>` : ''}
+    <p class="feedback" role="status">${esc(feedback)}</p></div>`
+  updateAbsenceAction()
 }
 
-document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => selectView(button.dataset.view)))
-document.querySelectorAll('[data-day]').forEach((button) => button.addEventListener('click', () => {
-  day = button.dataset.day
-  page = 0
-  renderAgenda()
-}))
-for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; renderAgenda() })
-$('next').addEventListener('click', () => { page++; renderAgenda() })
-$('prev').addEventListener('click', () => { page--; renderAgenda() })
-$('center').addEventListener('change', render)
-$('scenario').addEventListener('change', renderSimulation)
-$('launch').addEventListener('click', () => {
-  $('sim-title').focus({ preventScroll: true })
-  $('simulator').scrollIntoView({ block: 'nearest' })
+$('detail').addEventListener('input', updateAbsenceAction)
+$('appointment-detail').addEventListener('cancel', event => {
+  if (busy) event.preventDefault()
 })
-$('reset-demo').addEventListener('click', () => {
-  if (busy || (state.events.length && !window.confirm('¿Iniciar una sesión nueva? Puedes consultar el historial anterior desde Actividad.'))) return
+
+document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => selectView(button.dataset.view)))
+$('patient-search').addEventListener('input', () => {
+  page = 0
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(refresh, 200)
+})
+document.querySelectorAll('[data-group]').forEach((button) => button.addEventListener('click', () => {
+  appointmentGroup = button.dataset.group
+  selectSlots(false)
+  page = 0
+  refresh()
+}))
+for (const field of [dateFrom, dateTo]) {
+  field.addEventListener('change', () => {
+    if (!field.validity.valid) {
+      field.reportValidity()
+      return
+    }
+    if (dateFrom.value && dateTo.value && dateFrom.value > dateTo.value) {
+      const other = field === dateFrom ? dateTo : dateFrom
+      other.value = field.value
+    }
+    page = 0
+    refresh()
+  })
+}
+$('reset-dates').addEventListener('click', () => {
+  resetDates()
+  page = 0
+  refresh()
+})
+for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
+$('next').addEventListener('click', () => { page++; refresh() })
+$('prev').addEventListener('click', () => { page--; refresh() })
+$('center').addEventListener('change', render)
+function selectProfile() {
+  const isManager = $('profile').value === 'jefa'
+  $('reset-demo').hidden = isManager
+  for (const button of document.querySelectorAll('[data-view]')) {
+    const view = button.dataset.view
+    button.hidden = isManager ? !['report', 'events'].includes(view) : view === 'report'
+  }
+  selectView(isManager ? 'report' : 'agenda')
+}
+
+$('profile').addEventListener('change', selectProfile)
+$('reset-demo').addEventListener('click', async () => {
+  if (busy) return
+  const confirmButton = $('btn-session').content.firstElementChild
+  const cancelButton = $('btn-cancel').content.firstElementChild
+  const { isConfirmed } = await Swal.fire({
+    title: '¿Iniciar una nueva sesión?',
+    text: 'La agenda volverá a su estado inicial. Podrás consultar el historial anterior en Actividad.',
+    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
+    showCancelButton: true,
+    cancelButtonText: cancelButton.innerHTML,
+    confirmButtonText: confirmButton.innerHTML,
+    focusCancel: true,
+    reverseButtons: true,
+    buttonsStyling: false,
+    customClass: {
+      popup: 'session-dialog',
+      confirmButton: confirmButton.className,
+      cancelButton: cancelButton.className,
+    },
+  })
+  if (!isConfirmed) return
+  await loading
   if (offline && state.events.length) {
     try {
       localStorage.setItem(storageKey + '-archive-' + Date.now(), JSON.stringify(state))
@@ -334,44 +541,63 @@ $('reset-demo').addEventListener('click', () => {
   version = 0
   feedback()
   state = initialState(data)
-  day = '16'
+  appointmentGroup = 'scheduled'
+  resetDates()
+  $('patient-search').value = ''
   page = 0
-  for (const [id, value] of Object.entries({ specialty: '', professional: '', box: '', center: '', scenario: 'CIT-0068' })) $(id).value = value
+  for (const [id, value] of Object.entries({ specialty: '', professional: '', box: '', center: '' })) $(id).value = value
   selectView('agenda')
-  change('Demo reiniciada.')
+  save()
+  refresh()
+  announce('Nueva sesión iniciada.')
 })
 $('rows').addEventListener('click', (event) => {
   const button = event.target.closest('[data-appointment]')
   if (!button) return
-  focusedAppointment = button.dataset.appointment
+  focusedAppointment = view.state.agenda.find(row => row.cita_id === button.dataset.appointment)
   renderDetail()
   $('appointment-detail').showModal()
 })
 $('detail').addEventListener('click', async (event) => {
-  const status = event.target.closest('[data-status]')?.dataset.status
+  const trigger = event.target.closest('[data-status]')
+  const status = trigger?.dataset.status
   if (!status || busy) return
-  const row = state.agenda.find((appointment) => appointment.cita_id === focusedAppointment)
-  const selected = $('action-time').value
-  const at = selected.replace('T', ' ')
-  const changed = await perform({ action: 'transition', id: row.cita_id, status, at })
+  const row = focusedAppointment
+  const field = $('action-time')
+  if (!field.reportValidity()) return
+  const selected = field.value.replace('T', ' ')
+  const at = status === 'no_asistio' ? absenceTime(row, selected) : selected
+  if (status === 'no_asistio' && at <= row.fecha_hora) {
+    $('detail').querySelector('.feedback').textContent =
+      `La cita comienza el ${asDate(row.fecha_hora)} a las ${row.fecha_hora.slice(11)}. Selecciona una hora posterior o pulsa «Al terminar la cita».`
+    return
+  }
+  const changed = await perform({ action: 'transition', id: row.cita_id, status, at }, trigger)
   if (!changed) {
     $('detail').querySelector('.feedback').textContent = $('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.'
     return
   }
   change('Cita actualizada.')
   if (status === 'cancelada') {
-    $('scenario').value = row.cita_id
-    renderSimulation()
     $('appointment-detail').close()
-    $('sim-title').focus({ preventScroll: true })
-    $('simulator').scrollIntoView({ block: 'nearest' })
+    const recovery = state.recoveries[row.cita_id]
+    if (recovery.status !== 'open') {
+      showOutcome(recovery.status === 'late'
+        ? 'Cancelación tardía. Quedaba menos de una hora y el cupo no se liberó.'
+        : 'Cupo sin reasignar. No quedan pacientes elegibles.')
+      return
+    }
+    openOffer(row.cita_id)
     return
   }
   renderDetail('Cita actualizada.')
 })
 $('detail').addEventListener('click', (event) => {
   const time = event.target.closest('[data-time]')?.dataset.time
-  if (time) $('action-time').value = time
+  if (time) {
+    $('action-time').value = time
+    updateAbsenceAction()
+  }
 })
 $('history-session').addEventListener('change', async (event) => {
   const selected = event.target.value
@@ -398,23 +624,30 @@ $('history-session').addEventListener('change', async (event) => {
     $('events-list').innerHTML = eventRows(payload.state)
   } catch (error) { feedback(error.message) }
 })
-$('simulation').addEventListener('click', async (event) => {
-  const action = event.target.closest('[data-sim]')?.dataset.sim
-  if (!action || busy) return
-  const id = $('scenario').value
-  const isCancellation = action === 'early' || action === 'late'
-  const changed = await perform(isCancellation
-    ? { action: 'cancel', id, at: scenarios[id][action] }
-    : { action: 'respond', id, reply: action, at: $('reply-time').value.replace('T', ' ') })
+$('offers').addEventListener('click', async (event) => {
+  const trigger = event.target.closest('[data-reply]')
+  const reply = trigger?.dataset.reply
+  if (!reply || busy) return
+  const time = $('reply-time')
+  if (!time.reportValidity()) return
+  const id = offerDialog.dataset.slotId
+  $('offer-feedback').textContent = ''
+  const changed = await perform({ action: 'respond', id, reply, at: time.value.replace('T', ' ') }, trigger)
   if (!changed) {
-    announce($('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.')
+    $('offer-feedback').textContent = $('api-feedback').textContent || 'No se pudo registrar la respuesta. Revisa la hora de la oferta.'
     return
   }
-  const recovery = state.recoveries[id]
   const latest = state.events[0]
-  change(latest ? `${latest.label}. ${latest.detail}` : 'Escenario actualizado.')
-  const nextControl = $('simulation').querySelector(recovery?.status === 'open' ? '[data-sim="rejected"]' : 'button')
-  ;(nextControl || $('scenario')).focus({ preventScroll: true })
+  change(`${latest.label}. ${latest.detail}`)
+  const recovery = state.recoveries[id]
+  if (recovery.status === 'assigned') {
+    showOutcome(`Cupo recuperado. Cita confirmada para ${recovery.offers.at(-1).paciente_id}.`, true)
+  } else if (recovery.status === 'exhausted') {
+    showOutcome(`Cupo sin reasignar. ${latest.detail}`)
+  }
+  if (offerDialog.open) $('offers-title').focus()
+  else if (view.slots.length) $('slots-tab').focus({ preventScroll: true })
+  else $('patient-search').focus({ preventScroll: true })
 })
-render()
-loading = sync()
+selectProfile()
+refresh()

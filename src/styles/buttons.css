@@ -1,0 +1,38 @@
+@layer components {
+  .btn {
+    --btn-height: 40px;
+    --btn-icon: 18px;
+    @apply relative inline-flex shrink-0 items-center justify-center gap-2 rounded-lg border border-transparent px-3 py-1.5 text-center text-sm font-semibold transition-colors;
+    min-height: var(--btn-height);
+  }
+  .btn-sm { --btn-height: 32px; --btn-icon: 16px; @apply gap-1.5 px-2.5 py-1 text-xs; }
+  .btn-lg { --btn-height: 48px; --btn-icon: 20px; @apply px-4 text-base; }
+  .btn > svg { width: var(--btn-icon); height: var(--btn-icon); }
+  .btn-icon { @apply p-0; width: var(--btn-height); }
+  .btn-primary { @apply bg-uc-medium text-white enabled:hover:bg-uc-muted dark:bg-uc-light dark:text-slate-950 dark:enabled:hover:bg-blue-300; }
+  .btn-success { @apply bg-[#15803d] text-white enabled:hover:bg-green-800 dark:bg-green-400 dark:text-slate-950 dark:enabled:hover:bg-green-300; }
+  .btn-danger { @apply border-[#dc2626] text-[#dc2626] enabled:hover:bg-red-50 dark:border-red-400 dark:text-red-300 dark:enabled:hover:bg-red-400/15; }
+  .btn-warning { @apply border-[#b45309] text-[#b45309] enabled:hover:bg-amber-50 dark:border-amber-400 dark:text-amber-300 dark:enabled:hover:bg-amber-400/15; }
+  .btn-neutral { @apply border-[#64748b] bg-panel text-slate-600 enabled:hover:bg-canvas dark:border-slate-500 dark:text-slate-200; }
+  .btn-ghost { @apply text-muted enabled:hover:bg-canvas enabled:hover:text-ink; }
+  .btn-soft { @apply bg-tint text-accent enabled:hover:border-accent; }
+  .btn[aria-busy=true] { @apply cursor-wait opacity-80; }
+  .btn[aria-busy=true] > svg { @apply hidden; }
+  .btn[aria-busy=true]::before {
+    @apply shrink-0 rounded-full border-2 border-current border-r-transparent motion-safe:animate-spin;
+    content: "";
+    width: var(--btn-icon);
+    height: var(--btn-icon);
+  }
+  .btn-tooltip {
+    @apply pointer-events-none invisible absolute z-20 whitespace-nowrap rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white shadow-md dark:bg-slate-100 dark:text-slate-900;
+  }
+  .btn-tooltip[data-placement=left] { @apply right-full top-1/2 mr-2 -translate-y-1/2; }
+  .btn-tooltip[data-placement=bottom] { @apply top-full left-0 mt-2; }
+  .btn-tooltip[data-placement=end] { @apply top-full right-0 mt-2; }
+  .btn-icon:enabled:is(:hover, :focus-visible) .btn-tooltip { @apply visible; }
+  @media (width < 48rem) {
+    .schedule .row-button { @apply min-h-10 w-full text-sm; }
+    .schedule .row-button .btn-tooltip { @apply visible static m-0 translate-y-0 bg-transparent p-0 text-sm text-accent shadow-none dark:bg-transparent dark:text-accent; }
+  }
+}

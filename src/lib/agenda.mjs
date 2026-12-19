@@ -1,11 +1,7 @@
 export const reference = '2026-12-16 12:00'
-export const scenarios = {
-  'CIT-0068': { title: 'Cardiología', early: '2026-12-17 08:55', late: '2026-12-17 09:30' },
-  'CIT-0088': { title: 'Dermatología', early: '2026-12-17 09:55', late: '2026-12-17 10:30' },
-}
 export const priority = { Alta: 0, Media: 1, Baja: 2 }
 export const active = ['agendada', 'confirmada', 'llego']
-export const actors = ['Camila Soto', 'Valentina Rojas']
+const actor = 'Secretaria'
 export const routes = { agendada: ['confirmada', 'cancelada', 'no_asistio'], confirmada: ['llego', 'cancelada', 'no_asistio'], llego: ['atendida'] }
 export const statusLabels = {
   agendada: 'Agendada', confirmada: 'Confirmada', llego: 'Llegó',
@@ -17,6 +13,11 @@ const minute = 60_000
 // UTC is used only for arithmetic on the dataset's local wall-clock timestamps.
 export const stamp = (value) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
 const end = (appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
+
+export function absenceTime(appointment, selected) {
+  if (selected !== reference || selected > appointment.fecha_hora) return selected
+  return new Date(end(appointment)).toISOString().slice(0, 16).replace('T', ' ')
+}
 
 export function initialState(data) {
   return { agenda: structuredClone(data.agenda), waiting: structuredClone(data.lista_espera), recoveries: {}, events: [] }
@@ -33,15 +34,23 @@ export function candidates(state, appointment, offers = []) {
   ).sort(waitingOrder)
 }
 
-export function absenceCount(history, patient, at = reference) {
+export function absenceCounts(history, at = reference) {
   const start = new Date(stamp(at) - 90 * 24 * 60 * minute).toISOString().slice(0, 10)
-  return history.filter((row) => row.paciente_id === patient && row.estado_final === 'no_asistio'
-    && row.fecha >= start && row.fecha <= at.slice(0, 10)).length
+  const counts = new Map()
+  for (const { paciente_id, estado_final, fecha } of history) {
+    if (estado_final === 'no_asistio' && fecha >= start && fecha <= at.slice(0, 10))
+      counts.set(paciente_id, (counts.get(paciente_id) || 0) + 1)
+  }
+  return counts
+}
+
+export function absenceCount(history, patient, at) {
+  return absenceCounts(history, at).get(patient) || 0
 }
 
 export const risk = (history, patient, at) => absenceCount(history, patient, at) >= 2
 
-const event = (state, appointment, at, label, detail, actor) =>
+const event = (state, appointment, at, label, detail) =>
   state.events.unshift({ appointment: appointment.cita_id, at, label, detail, actor })
 
 export function slotOccupied(state, appointment) {
@@ -58,33 +67,33 @@ function validTime(at) {
     && stamp(at) >= stamp(reference)
 }
 
-function offerNext(state, appointment, recovery, at, actor) {
+function offerNext(state, appointment, recovery, at) {
   const next = candidates(state, appointment, recovery.offers)[0]
   if (!next || stamp(at) >= stamp(appointment.fecha_hora)) {
     recovery.status = 'exhausted'
-    event(state, appointment, at, 'Cupo sin reasignar', next ? 'La hora de la cita ya llegó.' : 'No quedan pacientes elegibles.', actor)
+    event(state, appointment, at, 'Cupo sin reasignar', next ? 'La hora de la cita ya llegó.' : 'No quedan pacientes elegibles.')
     return
   }
   recovery.offers.push({ paciente_id: next.paciente_id, priority: next.prioridad, entered: next.fecha_ingreso, at, actor, reply: 'pending' })
-  event(state, appointment, at, 'Oferta registrada', next.paciente_id, actor)
+  event(state, appointment, at, 'Oferta registrada', next.paciente_id)
 }
 
-export function cancel(state, id, at, actor = actors[0]) {
+export function cancel(state, id, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!appointment || !routes[appointment.estado]?.includes('cancelada') || state.recoveries[id]
       || !validTime(at)) {
     return false
   }
   appointment.estado = 'cancelada'
-  event(state, appointment, at, 'Cita cancelada', appointment.paciente_id, actor)
+  event(state, appointment, at, 'Cita cancelada', appointment.paciente_id)
   const eligible = stamp(appointment.fecha_hora) - stamp(at) >= 60 * minute
   const recovery = { status: eligible ? 'open' : 'late', offers: [], at }
   state.recoveries[id] = recovery
-  if (eligible) offerNext(state, appointment, recovery, at, actor)
+  if (eligible) offerNext(state, appointment, recovery, at)
   return true
 }
 
-export function respond(state, id, reply, at, actor = actors[0]) {
+export function respond(state, id, reply, at) {
   const recovery = state.recoveries[id]
   const offer = recovery?.offers.at(-1)
   at ??= offer?.at
@@ -98,17 +107,17 @@ export function respond(state, id, reply, at, actor = actors[0]) {
       .some((person) => person.paciente_id === offer.paciente_id)
     if (!eligible || stamp(at) >= stamp(original.fecha_hora)) {
       Object.assign(offer, { reply: 'unavailable', respondedAt: at, answeredBy: actor })
-      event(state, original, at, 'Oferta descartada', offer.paciente_id, actor)
-      offerNext(state, original, recovery, at, actor)
+      event(state, original, at, 'Oferta descartada', offer.paciente_id)
+      offerNext(state, original, recovery, at)
       return true
     }
   }
 
   Object.assign(offer, { reply, respondedAt: at, answeredBy: actor })
   const labels = { accepted: 'Oferta aceptada', rejected: 'Oferta rechazada', unanswered: 'Sin respuesta' }
-  event(state, original, at, labels[reply], offer.paciente_id, actor)
+  event(state, original, at, labels[reply], offer.paciente_id)
   if (reply !== 'accepted') {
-    offerNext(state, original, recovery, at, actor)
+    offerNext(state, original, recovery, at)
     return true
   }
 
@@ -119,12 +128,12 @@ export function respond(state, id, reply, at, actor = actors[0]) {
   return true
 }
 
-export function transition(state, id, next, at, actor = actors[0]) {
+export function transition(state, id, next, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!routes[appointment?.estado]?.includes(next) || !validTime(at)) return false
-  if (next === 'cancelada') return cancel(state, id, at, actor)
+  if (next === 'cancelada') return cancel(state, id, at)
   if (next === 'no_asistio' && stamp(at) <= stamp(appointment.fecha_hora)) return false
   appointment.estado = next
-  event(state, appointment, at, statusLabels[next], appointment.paciente_id, actor)
+  event(state, appointment, at, statusLabels[next], appointment.paciente_id)
   return true
 }

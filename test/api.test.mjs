@@ -17,8 +17,14 @@ test('La API guarda ofertas, impide borrarlas y rechaza cambios concurrentes obs
         body: payload ? JSON.stringify(payload) : undefined,
       })
     const initial = await api(request('GET'))
-    assert.equal((await initial.json()).state.agenda.length, 153)
-    const base = { actor: 'Camila Soto', id: 'CIT-0068' }
+    const { state: first, pagination } = await initial.json()
+    assert.equal(pagination.desde, null)
+    assert.equal(pagination.hasta, null)
+    assert.equal(first.agenda.length, 20)
+    assert.deepEqual(pagination.counts, { scheduled: 38, confirmed: 62, history: 53 })
+    assert.equal(first.agenda[0].paciente_id, 'PAC-052')
+    assert.equal(first.agenda[0].risk, true)
+    const base = { id: 'CIT-0068' }
     const opened = await api(request('POST', null, { ...base, action: 'cancel', at: '2026-12-17 08:55', version: 0 }))
     assert.equal(opened.status, 200)
     const { workspace, version } = await opened.json()
@@ -28,10 +34,56 @@ test('La API guarda ofertas, impide borrarlas y rechaza cambios concurrentes obs
     assert.equal((await api(request('DELETE', workspace))).status, 405)
     const resumed = await agendaAPI(fileStore(directory))(request('GET', workspace))
     const { state } = await resumed.json()
+    assert.equal(state.events[0].actor, 'Secretaria')
+    assert.equal(state.recoveries['CIT-0068'].offers[0].answeredBy, 'Secretaria')
     assert.equal(state.recoveries['CIT-0068'].offers.length, 2)
     assert.equal(state.recoveries['CIT-0068'].offers[0].reply, 'unanswered')
     assert.equal(state.recoveries['CIT-0068'].offers[1].paciente_id, 'PAC-014')
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+const read = agendaAPI(null)
+const get = query => read(new Request('http://localhost/api/agenda?' + query))
+
+test('La agenda filtra antes de paginar y conserva el informe global', async () => {
+  const range = 'desde=2026-12-16&hasta=2026-12-18&limit=20'
+  const first = await (await get(range)).json()
+  const second = await (await get(range + '&page=2')).json()
+  assert.deepEqual(first.pagination.counts, { scheduled: 38, confirmed: 62, history: 53 })
+  assert.equal(first.state.agenda.length, 20)
+  assert.equal(second.state.agenda.length, 18)
+  const rows = [...first.state.agenda, ...second.state.agenda]
+  assert.equal(new Set(rows.map(row => row.cita_id)).size, 38)
+  assert.equal(rows.at(-1).fecha_hora.slice(0, 10), '2026-12-18')
+  const match = await (await get(range + '&group=confirmed&patient=pac%20200&specialty=Cardiología')).json()
+  assert.ok(match.state.agenda.some(row => row.cita_id === 'CIT-0068'))
+  assert.deepEqual(first.report, match.report)
+  const empty = await (await get('desde=2027-01-01&hasta=2027-01-30')).json()
+  assert.equal(empty.pagination.total, 0)
+  assert.deepEqual(empty.state.agenda, [])
+})
+
+test('Historial incluye todas las fechas y admite fechas personalizadas', async () => {
+  const history = await (await get('group=history')).json()
+  assert.equal(history.pagination.desde, null)
+  assert.equal(history.pagination.hasta, null)
+  assert.equal(history.pagination.total, 53)
+  assert.ok(history.state.agenda.every(row => ['cancelada', 'atendida', 'no_asistio'].includes(row.estado)))
+  const next = await (await get('group=history&desde=2026-12-17&hasta=2026-12-18')).json()
+  assert.ok(next.state.agenda.every(row => row.fecha_hora >= '2026-12-17'))
+})
+
+test('Rechaza fechas imposibles, rangos invertidos y paginación inválida', async () => {
+  for (const query of ['desde=2026-02-30', 'desde=2026-12-16&hasta=2026-12-15', 'page=0', 'limit=101', 'limit=1.5', 'group=x'])
+    assert.equal((await get(query)).status, 400, query)
+})
+
+test('Cada límite de fecha se puede aplicar por separado', async () => {
+  const before = await (await get('hasta=2026-12-16')).json()
+  const after = await (await get('desde=2026-12-17')).json()
+  assert.equal(before.pagination.total, 1)
+  assert.equal(after.pagination.total, 37)
+  assert.ok(after.state.agenda.every(row => row.fecha_hora >= '2026-12-17'))
 })

@@ -1,0 +1,79 @@
+import { absenceCounts, reference, stamp } from './agenda.mjs'
+
+const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(stamp(value))
+  && new Date(stamp(value)).toISOString().slice(0, 10) === value
+const code = value => value.toUpperCase().replace(/[-\s]/g, '')
+
+export function parseQuery(params) {
+  const group = params.get('group') ?? 'scheduled'
+  const desde = params.get('desde')
+  const hasta = params.get('hasta')
+  const page = params.get('page') ?? '1'
+  const limit = params.get('limit') ?? '20'
+  if (!['scheduled', 'confirmed', 'history'].includes(group) || (desde !== null && !validDate(desde)) || (hasta !== null && !validDate(hasta))
+    || (desde && hasta && desde > hasta) || !/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page))
+    || !/^[1-9]\d*$/.test(limit) || Number(limit) > 100) return null
+  return { group, desde, hasta, page: Number(page), limit: Number(limit),
+    patient: code(params.get('patient') || ''), specialty: params.get('specialty'),
+    professional: params.get('professional'), box: params.get('box') }
+}
+
+export function agendaReader(data) {
+  const values = key => [...new Set(data.agenda.map(row => row[key]))].sort((a, b) => a.localeCompare(b, 'es'))
+  const filters = { specialty: values('especialidad'), professional: values('profesional_id'), box: values('box') }
+  const previous = data.agenda.filter(row => row.estado === 'cancelada').length
+  const absences = absenceCounts(data.historial_asistencia)
+  const withRisk = row => row && ({ ...row, risk: absences.get(row.paciente_id) >= 2 })
+
+  // Build once per snapshot. Changing the range only visits days in the index.
+  return function snapshot(state) {
+    const days = new Map()
+    const slots = []
+    const report = { previous, missed: 0, reminders: [] }
+    for (const row of state.agenda) {
+      const { cita_id, paciente_id, fecha_hora, especialidad, box, estado } = row
+      const day = fecha_hora.slice(0, 10)
+      if (!days.has(day)) days.set(day, [])
+      days.get(day).push(row)
+      if (state.recoveries[cita_id]?.status === 'open')
+        slots.push({ cita_id, fecha_hora, especialidad, box, profesional_id: row.profesional_id, duracion_min: row.duracion_min })
+      if (estado === 'no_asistio') report.missed++
+      if (['agendada', 'confirmada'].includes(estado) && fecha_hora >= reference && absences.get(paciente_id) >= 2)
+        report.reminders.push({ paciente_id, fecha_hora, especialidad, absences: absences.get(paciente_id) })
+    }
+    slots.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora))
+    report.reminders.sort((a, b) => b.absences - a.absences || a.fecha_hora.localeCompare(b.fecha_hora))
+    const dates = [...days.keys()].sort()
+    for (const rows of days.values()) rows.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora) || a.cita_id.localeCompare(b.cita_id))
+
+    function collect({ desde, hasta, patient, specialty, professional, box }) {
+      const groups = { scheduled: [], confirmed: [], history: [] }
+      for (const date of dates) {
+        if (desde && date < desde) continue
+        if (hasta && date > hasta) break
+        for (const row of days.get(date)) {
+          if ((patient && !code(row.paciente_id).includes(patient)) || (specialty && row.especialidad !== specialty)
+            || (professional && row.profesional_id !== professional) || (box && row.box !== box)) continue
+          const tab = row.estado === 'agendada' ? 'scheduled' : ['confirmada', 'llego'].includes(row.estado) ? 'confirmed' : 'history'
+          groups[tab].push(row)
+        }
+      }
+      groups.history.reverse()
+      return groups
+    }
+
+    const all = collect({})
+    return function query(filtersQuery, id) {
+      const { desde, hasta, group, limit, patient, specialty, professional, box } = filtersQuery
+      const groups = desde || hasta || patient || specialty || professional || box ? collect(filtersQuery) : all
+      const counts = Object.fromEntries(Object.entries(groups).map(([key, rows]) => [key, rows.length]))
+      const matches = groups[group]
+      const total = matches.length
+      const page = Math.min(filtersQuery.page, Math.max(1, Math.ceil(total / limit)))
+      const start = (page - 1) * limit
+      return { state: { ...state, agenda: matches.slice(start, start + limit).map(withRisk) },
+        pagination: { desde, hasta, group, page, limit, counts, total }, filters, report, slots,
+        appointment: id && withRisk(state.agenda.find(row => row.cita_id === id)) }
+    }
+  }
+}

@@ -1,114 +1,182 @@
 ---
 import '../styles/dashboard.css'
-const icons = {
-  calendar: 'M8 3v4m8-4v4M3 10h18M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z',
-  people: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2m20 0v-2a4 4 0 0 0-3-4m-4-12a4 4 0 0 1 0 8M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z',
-  activity: 'M3 12h4l3-8 4 16 3-8h4',
-  reset: 'M3 12a9 9 0 1 1 2.6 6.4M3 5v7h7',
-  clock: 'M12 7v5l3 2m6-2a9 9 0 1 1-18 0 9 9 0 0 1 18 0Z',
-  arrow: 'M4 12h15m-6-6 6 6-6 6',
-  chevron: 'm9 18 6-6-6-6',
-  check: 'm5 12 4 4L19 6',
-  filter: 'M4 7h16M7 12h10m-7 5h4',
-  bolt: 'm13 2-9 12h7l-1 8 10-12h-7l1-8Z',
-}
+import Button from '../components/ui/Button.astro'
+import IconButton from '../components/ui/IconButton.astro'
+import { routes } from '../lib/agenda.mjs'
+import Activity from '@lucide/astro/icons/activity'
+import CalendarDays from '@lucide/astro/icons/calendar-days'
+import ChartNoAxesCombined from '@lucide/astro/icons/chart-no-axes-combined'
+import ChevronRight from '@lucide/astro/icons/chevron-right'
+import Clock from '@lucide/astro/icons/clock'
+import CodeXml from '@lucide/astro/icons/code-xml'
+import Cross from '@lucide/astro/icons/cross'
+import ListFilter from '@lucide/astro/icons/list-filter'
+import MapPin from '@lucide/astro/icons/map-pin'
+import Moon from '@lucide/astro/icons/moon'
+import Search from '@lucide/astro/icons/search'
+import Star from '@lucide/astro/icons/star'
+import Sun from '@lucide/astro/icons/sun'
+import Users from '@lucide/astro/icons/users'
+const statuses = [...new Set(Object.values(routes).flat())]
 ---
 <!doctype html>
 <html lang="es">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="theme-color" content="#221c39" />
+    <meta name="theme-color" content="#671e75" />
     <meta name="description" content="Demo de agenda clínica y recuperación de cupos." />
     <title>Cupo Clínico · Agenda médica</title>
+    <script is:inline>
+      // Apply the saved preference before the first paint.
+      let theme = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+      try {
+        document.documentElement.classList.toggle('sidebar-collapsed', localStorage.getItem('cupo-sidebar') === 'collapsed')
+        const saved = localStorage.getItem('cupo-clinico-theme')
+        if (saved === 'dark' || saved === 'light') theme = saved
+      } catch { /* Storage may be disabled. */ }
+      document.documentElement.dataset.theme = theme
+    </script>
   </head>
   <body>
-    <svg class="icon-library" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-      {Object.entries(icons).map(([name, path]) => <symbol id={name} viewBox="0 0 24 24"><path d={path} /></symbol>)}
-    </svg>
-    <a class="skip-link" href="#main">Ir al contenido</a>
-    <aside class="sidebar">
-      <div class="brand"><span class="brand-mark"><svg><use href="#calendar" /></svg></span><div><strong>Cupo Clínico</strong><small>Gestión de agenda</small></div></div>
+    <template id="btn-detail"><IconButton action="detail" class="row-button" aria-haspopup="dialog" /></template>
+    <template id="btn-offers"><Button action="offers" aria-haspopup="dialog" /></template>
+    <template id="btn-time"><Button action="time" /></template>
+    <template id="btn-session"><Button action="session" label="Iniciar sesión nueva" /></template>
+    <template id="btn-cancel"><Button action="cancel" /></template>
+    {statuses.map(status => <template id={'btn-' + status}><Button action={status} data-status={status} /></template>)}
+    <template id="reply-buttons">
+      <Button action="rejected" data-reply="rejected" />
+      <Button action="unanswered" data-reply="unanswered" />
+      <Button action="accepted" data-reply="accepted" />
+    </template>
+    <template id="icon-activity"><Activity aria-hidden="true" /></template>
+    <template id="icon-clock"><Clock aria-hidden="true" /></template>
+    <a class="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-white focus:p-3 focus:text-christus" href="#main">Ir al contenido</a>
+    <aside class="sidebar" id="sidebar">
+      <div class="brand flex items-center gap-3"><span class="grid size-10 shrink-0 place-items-center rounded-xl bg-white text-uc"><Cross class="size-6 fill-current stroke-none" aria-hidden="true" /></span><div><strong class="block text-lg tracking-tight">Cupo Clínico</strong><small class="block text-xs font-medium text-white/90">Admisión ambulatoria</small></div></div>
       <nav aria-label="Secciones">
-        <button type="button" data-view="agenda" aria-current="page"><svg><use href="#calendar" /></svg>Agenda</button>
-        <button type="button" data-view="waiting"><svg><use href="#people" /></svg>Lista de espera</button>
-        <button type="button" data-view="report"><svg><use href="#check" /></svg>Panel de jefatura</button>
-        <button type="button" data-view="events"><svg><use href="#activity" /></svg>Actividad</button>
+        <button type="button" data-view="agenda" aria-current="page" title="Agenda"><CalendarDays aria-hidden="true" /><span class="nav-label">Agenda</span></button>
+        <button type="button" data-view="waiting" title="Lista de espera"><Users aria-hidden="true" /><span class="nav-label">Lista de espera</span></button>
+        <button type="button" data-view="report" hidden title="Panel de jefatura"><ChartNoAxesCombined aria-hidden="true" /><span class="nav-label">Panel de jefatura</span></button>
+        <button type="button" data-view="events" title="Actividad"><Activity aria-hidden="true" /><span class="nav-label">Actividad</span></button>
       </nav>
-      <div class="sidebar-bottom"><span class="demo-label"><i></i> Modo demostración</span><p>Datos ficticios</p><button id="reset-demo" type="button"><svg><use href="#reset" /></svg>Reiniciar demo</button><a id="api-docs-link" href="/docs/" hidden>Documentación de la API</a></div>
+      <div class="sidebar-bottom"><p>Datos ficticios</p><Button id="reset-demo" action="session" title="Nueva sesión" /><a id="api-docs-link" href="/docs/" hidden title="Documentación de la API"><CodeXml aria-hidden="true" /><span class="nav-label">Documentación de la API</span></a></div>
     </aside>
 
     <main id="main">
-      <header class="topbar"><div>Operaciones clínicas <svg><use href="#chevron" /></svg> <strong id="breadcrumb">Agenda</strong></div><label class="filter staff">Secretaria <select id="actor" aria-label="Secretaria"><option>Camila Soto</option><option>Valentina Rojas</option></select></label></header>
-      <div class="content">
-        <section class="heading">
-          <div><p class="eyebrow"><span></span> CEN-01 · PROVIDENCIA</p><h1 id="title">Agenda médica</h1><p id="subtitle">Gestiona citas y recupera cupos para pacientes en lista de espera.</p></div>
-          <button class="primary" id="launch" type="button"><svg><use href="#bolt" /></svg> Ir a la simulación</button>
+      <header class="flex flex-wrap items-center justify-between gap-3 border-b border-line bg-panel px-4 py-3 lg:px-8">
+        <div class="flex items-center gap-3 text-sm text-muted">
+          <IconButton id="sidebar-toggle" action="sidebar" aria-controls="sidebar" aria-expanded="true" placement="bottom" />
+          <span class="hidden lg:inline">Admisión</span>
+          <ChevronRight class="hidden size-4 lg:block" aria-hidden="true" />
+          <strong id="breadcrumb" class="font-medium text-ink">Agenda</strong>
+        </div>
+        <div class="flex flex-wrap items-center gap-2 max-sm:w-full">
+          <label class="select-field">Perfil
+            <select id="profile" aria-label="Perfil de usuario">
+              <option value="secretaria">Secretaria</option>
+              <option value="jefa">Jefa</option>
+            </select>
+          </label>
+          <IconButton id="theme-toggle" action="theme" aria-pressed="false" placement="end">
+            <Fragment slot="icon"><Moon class="moon" aria-hidden="true" /><Sun class="sun" aria-hidden="true" /></Fragment>
+          </IconButton>
+        </div>
+      </header>
+      <div class="mx-auto max-w-[1480px] px-3 py-5 sm:px-5 lg:px-8 lg:py-8">
+        <section class="mb-6 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1 id="title" class="text-3xl font-bold tracking-tight">Agenda médica</h1>
+            <p id="subtitle" class="mt-1 text-sm text-muted">Gestiona citas y recupera cupos para pacientes en lista de espera.</p>
+          </div>
+          <p class="flex items-center gap-2 text-sm font-medium text-muted">
+            <MapPin class="size-4 text-uc dark:text-uc-light" aria-hidden="true" />Providencia · CEN-01
+          </p>
         </section>
 
-        <div class="metrics" id="metrics" aria-label="Resumen de la simulación">
-          <article class="metric"><span class="metric-icon purple"><svg><use href="#calendar" /></svg></span><div><p>Citas programadas</p><strong id="metric-scheduled">100</strong><small>Desde la fecha de referencia</small></div></article>
-          <article class="metric"><span class="metric-icon amber"><svg><use href="#activity" /></svg></span><div><p>Inasistencias</p><strong id="metric-missed">9</strong><small>Registradas en la agenda</small></div></article>
-          <article class="metric"><span class="metric-icon green"><svg><use href="#check" /></svg></span><div><p>Cupos recuperados</p><strong id="metric-recovered">0</strong><small>Reasignados en esta demo</small></div></article>
-        </div>
         <p id="api-feedback" class="api-feedback" role="status" hidden></p>
 
+        <p id="slot-outcome" role="status" hidden></p>
         <div class="workspace" id="agenda-view">
           <section class="panel schedule" aria-labelledby="schedule-title">
-            <div class="panel-header"><div><h2 id="schedule-title">Citas del día</h2><p>Centro de Providencia · CEN-01</p></div><span class="count" id="count"></span></div>
-            <div class="toolbar">
-              <div class="days" role="group" aria-label="Fecha de la agenda">
-                <button data-day="16" type="button" aria-pressed="true">Mié 16</button>
-                <button data-day="17" type="button" aria-pressed="false">Jue 17</button>
-                <button data-day="18" type="button" aria-pressed="false">Vie 18</button>
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line px-4 pt-3 sm:px-6">
+              <h2 id="schedule-title" class="sr-only">Citas</h2>
+              <label id="patient-filter" class="relative mb-3 block w-full xl:order-2 xl:w-64">
+                <Search class="pointer-events-none absolute top-3 left-3 size-4 text-muted" aria-hidden="true" />
+                <input id="patient-search" class="control w-full pl-9" type="search" aria-label="Buscar por código de paciente" placeholder="Buscar paciente por código" autocomplete="off" />
+              </label>
+              <div class="appointment-groups" role="group" aria-label="Estado de las citas">
+                <button type="button" data-group="scheduled" aria-pressed="true">Agendadas <span></span></button>
+                <button type="button" data-group="confirmed" aria-pressed="false">Confirmadas y llegadas <span></span></button>
+                <button type="button" data-group="history" aria-pressed="false">Historial <span></span></button>
+                <button type="button" id="slots-tab" aria-pressed="false" aria-controls="available-slots" hidden>
+                  <Star class="slot-star" aria-hidden="true" />
+                  Cupos disponibles <span id="pending-count"></span>
+                </button>
               </div>
-              <label class="filter"><svg><use href="#filter" /></svg><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
-              <label class="filter"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>
-              <label class="filter"><select id="box" aria-label="Box"><option value="">Boxes</option></select></label>
             </div>
-            <div class="table-scroll">
-              <table><thead><tr><th scope="col">Hora</th><th scope="col">Especialidad / Paciente</th><th scope="col">Profesional / Box</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acción</span></th></tr></thead><tbody id="rows"></tbody></table>
+            <div id="available-slots" class="overflow-x-auto" hidden>
+              <table aria-label="Cupos disponibles"><thead><tr><th>Fecha y hora</th><th>Especialidad</th><th>Profesional / Box</th><th>Oferta pendiente</th><th><span class="sr-only">Acción</span></th></tr></thead>
+                <tbody id="slot-rows"></tbody>
+              </table>
             </div>
-            <div class="pagination"><span id="pages-caption"></span><div><button id="prev" type="button" aria-label="Página anterior">‹</button><button id="next" type="button" aria-label="Página siguiente">›</button></div></div>
-          </section>
-
-          <section class="panel simulator" id="simulator" aria-labelledby="sim-title">
-            <div class="sim-header"><span class="metric-icon purple"><svg><use href="#bolt" /></svg></span><div><h2 id="sim-title" tabindex="-1">Simular un cupo</h2><p>Cancelación y lista de espera</p></div></div>
-            <div class="sim-body">
-              <label for="scenario">Cita</label>
-              <select id="scenario">
-                <option value="CIT-0068">Cardiología · Jue 17, 10:00</option>
-                <option value="CIT-0088">Dermatología · Jue 17, 11:00</option>
-              </select>
-              <div id="simulation"></div>
+            <div id="appointments">
+              <div class="flex flex-wrap items-center gap-2 px-4 py-4 sm:px-6">
+                <div class="date-range" role="group" aria-label="Fechas de la agenda">
+                  <label>Desde<input id="date-from" type="date" /></label>
+                  <ChevronRight class="size-4 text-muted" aria-hidden="true" />
+                  <label>Hasta<input id="date-to" type="date" /></label>
+                  <IconButton id="reset-dates" action="clearDates" placement="end" />
+                </div>
+                <label class="select-field"><ListFilter aria-hidden="true" /><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
+                <label class="select-field"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>
+                <label class="select-field"><select id="box" aria-label="Box"><option value="">Boxes</option></select></label>
+              </div>
+              <div class="overflow-x-auto">
+                <table><thead><tr><th scope="col">Fecha y hora</th><th scope="col">Especialidad / Paciente</th><th scope="col">Profesional / Box</th><th scope="col">Estado</th><th scope="col"><span class="sr-only">Acción</span></th></tr></thead><tbody id="rows"></tbody></table>
+              </div>
+              <div class="pagination flex items-center justify-between border-t border-line px-5 py-3 text-sm text-muted"><span id="pages-caption" aria-live="polite"></span><div><IconButton id="prev" action="previous" /><IconButton id="next" action="next" /></div></div>
             </div>
           </section>
         </div>
 
-        <section class="panel secondary" id="waiting-view" hidden>
-          <div class="panel-header"><div><h2>Pacientes en espera</h2><p>Ordenados por prioridad y fecha de ingreso.</p></div><label class="filter"><select id="center" aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label></div>
-          <div class="table-scroll"><table><thead><tr><th>Paciente</th><th>Especialidad</th><th>Prioridad</th><th>Ingreso</th><th>Centro</th></tr></thead><tbody id="waiting-rows"></tbody></table></div>
+        <section class="panel" id="waiting-view" hidden>
+          <div class="panel-header"><div><h2>Pacientes en espera</h2><p>Ordenados por prioridad y fecha de ingreso.</p></div><label class="select-field"><select id="center" aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label></div>
+          <div class="overflow-x-auto"><table><thead><tr><th>Paciente</th><th>Especialidad</th><th>Prioridad</th><th>Ingreso</th><th>Centro</th></tr></thead><tbody id="waiting-rows"></tbody></table></div>
         </section>
 
-        <section class="panel secondary" id="report-view" hidden>
-          <div class="panel-header"><div><h2>Recuperación de cupos</h2><p>Resultados de esta sesión con referencia al 16 de diciembre de 2026.</p></div></div>
-          <div id="report-metrics" class="report-metrics"></div>
+        <section class="panel" id="report-view" hidden>
+          <div class="panel-header"><div><h2>Recuperación de cupos</h2><p>Resultados de la agenda del 16 al 18 de diciembre de 2026.</p></div></div>
+          <div id="report-metrics" class="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-3 xl:grid-cols-6"></div>
           <div class="panel-header"><div><h2>Recordatorios prioritarios</h2><p>Citas pendientes con riesgo de inasistencia, ordenadas por número de faltas y hora de cita.</p></div></div>
-          <div class="table-scroll"><table><thead><tr><th>Paciente</th><th>Cita</th><th>Especialidad</th><th>Faltas en 90 días</th></tr></thead><tbody id="reminders"></tbody></table></div>
+          <div class="overflow-x-auto"><table><thead><tr><th>Paciente</th><th>Cita</th><th>Especialidad</th><th>Faltas en 90 días</th></tr></thead><tbody id="reminders"></tbody></table></div>
         </section>
 
-        <section class="panel secondary" id="events-view" hidden>
-          <div class="panel-header"><div><h2>Historial de actividad</h2><p>Cancelaciones, ofertas y cambios de estado de la demo.</p></div><label class="filter"><select id="history-session" aria-label="Sesión de actividad"></select></label></div>
+        <section class="panel" id="events-view" hidden>
+          <div class="panel-header"><div><h2>Historial de actividad</h2><p>Cancelaciones, ofertas y cambios de estado de la agenda.</p></div><label class="select-field"><select id="history-session" aria-label="Sesión de actividad"></select></label></div>
           <div id="events-list"></div>
           <div class="panel-header"><h2>Registro de ofertas</h2></div>
-          <div class="table-scroll"><table><thead><tr><th>Cita</th><th>Paciente</th><th>Ofrecida</th><th>Respuesta</th><th>Respondida</th><th>Secretaria</th></tr></thead><tbody id="offer-history"></tbody></table></div>
+          <div class="overflow-x-auto"><table><thead><tr><th>Cita</th><th>Paciente</th><th>Ofrecida</th><th>Respuesta</th><th>Respondida</th></tr></thead><tbody id="offer-history"></tbody></table></div>
         </section>
       </div>
     </main>
 
+    <dialog id="offer-dialog" aria-labelledby="offers-title">
+      <div class="detail-header"><h2 id="offers-title" tabindex="-1" autofocus>Gestión de cupos</h2><IconButton action="close" id="close-offer" label="Cerrar ofertas" /></div>
+      <div class="px-5 pb-5">
+        <div id="offers"></div>
+        <p class="feedback" role="status" id="offer-feedback"></p>
+        <div class="mt-5 flex items-center justify-between gap-3 border-t border-line pt-4">
+          <p class="text-xs text-muted">Puedes retomar la oferta en Cupos disponibles.</p>
+          <Button id="cancel-offer" action="cancel" />
+        </div>
+      </div>
+    </dialog>
     <dialog id="appointment-detail" aria-labelledby="detail-title">
-      <div class="detail-header"><h2 id="detail-title">Detalle de cita</h2><form method="dialog"><button type="submit" aria-label="Cerrar detalle">×</button></form></div>
+      <div class="detail-header"><h2 id="detail-title">Detalle de cita</h2><form method="dialog"><IconButton type="submit" action="close" label="Cerrar detalle" /></form></div>
       <div id="detail"></div>
+      <form method="dialog" class="flex justify-end border-t border-line px-6 py-4"><Button type="submit" action="close" /></form>
     </dialog>
     <div id="announcement" role="status" class="sr-only"></div>
     <script>

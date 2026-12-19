@@ -15,8 +15,14 @@
     "pnpm": ">=12.29.0 <13"
   },
   "dependencies": {
+    "@lucide/astro": "1.94.0",
     "@scalar/api-reference": "^1.88.2",
     "@scalar/astro": "^0.4.50",
-    "astro": "7.5.2"
+    "astro": "7.5.2",
+    "sweetalert2": "11.26.25"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "tailwindcss": "4.3.5"
   }
 }
