@@ -18,7 +18,7 @@ const snapshot = agendaReader(data)
 const initial = snapshot(initialState(data))
 
 export function agendaAPI(store) {
-  // Reuse only an identical serialized session, even with concurrent writers.
+  // Reutilizar la sesión solo si su contenido serializado coincide, incluso con escrituras concurrentes.
   let cached
   return async function handle(request) {
     const params = new URL(request.url).searchParams

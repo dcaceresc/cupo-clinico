@@ -25,7 +25,7 @@ export function agendaReader(data) {
   const absences = absenceCounts(data.historial_asistencia)
   const withRisk = row => row && ({ ...row, risk: absences.get(row.paciente_id) >= 2 })
 
-  // Build once per snapshot. Changing the range only visits days in the index.
+  // Crear el índice una vez por versión de la agenda. Al cambiar el rango solo se recorren los días indexados.
   return function snapshot(state) {
     const days = new Map()
     const slots = []

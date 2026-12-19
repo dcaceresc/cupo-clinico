@@ -10,7 +10,7 @@ export const statusLabels = {
 export const waitingOrder = (a, b) => priority[a.prioridad] - priority[b.prioridad]
   || a.fecha_ingreso.localeCompare(b.fecha_ingreso) || a.paciente_id.localeCompare(b.paciente_id)
 const minute = 60_000
-// UTC is used only for arithmetic on the dataset's local wall-clock timestamps.
+// Usar UTC solo para calcular diferencias entre las horas locales de la simulación.
 export const stamp = (value) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
 const end = (appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
 
@@ -69,7 +69,7 @@ function validTime(at) {
 }
 
 export function earliestAction(state, id) {
-  // Acceptance is recorded on the cancelled appointment, including for nested replacements.
+  // La aceptación se registra en la cita cancelada, incluso en reemplazos sucesivos.
   const parent = id.endsWith('-R') && state.recoveries[id.slice(0, -2)]
   const created = parent?.offers?.at(-1)?.respondedAt ?? reference
   return state.events.reduce((latest, event) =>
@@ -145,7 +145,7 @@ export function respond(state, id, reply, at) {
   state.waiting = state.waiting.filter((person) => person.paciente_id !== offer.paciente_id
     || person.centro_id !== original.centro_id || person.especialidad_codigo !== original.especialidad_codigo)
   recovery.status = 'assigned'
-  // Sessions saved before pending offers were reserved may contain duplicates.
+  // Las sesiones anteriores a la reserva de ofertas pendientes pueden contener duplicados.
   for (const other of state.agenda) {
     const row = state.recoveries[other.cita_id]
     const pending = row?.offers.at(-1)

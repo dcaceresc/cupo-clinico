@@ -9,7 +9,7 @@
   .btn-lg { --btn-height: 48px; --btn-icon: 20px; @apply px-4 text-base; }
   .btn > svg { width: var(--btn-icon); height: var(--btn-icon); }
   .btn-icon { @apply p-0; width: var(--btn-height); }
-  /* Light hover swatches need dark labels for text contrast. */
+  /* Usar texto oscuro sobre fondos claros al pasar el cursor para mantener el contraste. */
   .btn-primary { @apply bg-uc-medium text-white; }
   .btn-secondary { @apply bg-christus-medium text-white; }
   .btn-secondary-outline { @apply border-christus-medium text-christus-medium dark:border-christus-light dark:text-accent; }

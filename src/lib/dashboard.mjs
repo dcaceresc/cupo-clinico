@@ -28,7 +28,7 @@ themeToggle.addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme !== 'dark')
   try {
     localStorage.setItem('cupo-clinico-theme', document.documentElement.dataset.theme)
-  } catch { /* The selected theme still applies to this page. */ }
+  } catch { /* El tema seleccionado sigue activo en esta página. */ }
 })
 
 const offline = location.protocol === 'file:'
@@ -84,7 +84,7 @@ function restore() {
     if (saved && Array.isArray(saved.agenda) && Array.isArray(saved.waiting) && Array.isArray(saved.events)
       && saved.recoveries && typeof saved.recoveries === 'object') return saved
   } catch {
-    // The demo also works if browser storage is unavailable.
+    // La demo también funciona sin almacenamiento del navegador.
   }
   return initialState(data)
 }
@@ -97,7 +97,7 @@ function save() {
     }
     else localStorage.removeItem(storageKey)
   } catch {
-    // Changes still persist in memory while this page is open.
+    // Los cambios permanecen en memoria mientras la página siga abierta.
   }
 }
 
@@ -142,7 +142,7 @@ function renderWorkspaces() {
         const key = localStorage.key(index)
         if (key.startsWith(prefix)) select.add(new Option('Sesión local · ' + new Date(Number(key.slice(prefix.length))).toLocaleString('es-CL'), key))
       }
-    } catch { /* Local storage can be disabled. */ }
+    } catch { /* El almacenamiento local puede estar deshabilitado. */ }
   }
 }
 

@@ -1,4 +1,4 @@
-// Imported only by Astro. The browser reuses the rendered button templates.
+// Solo Astro importa este módulo. El navegador reutiliza las plantillas de botones ya generadas.
 export const buttons = {
   confirmada: { label: 'Confirmar cita', icon: 'calendar-check-outline', variant: 'primary' },
   llego: { label: 'Registrar llegada', icon: 'account-check-outline', variant: 'primary' },

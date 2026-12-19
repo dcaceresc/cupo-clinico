@@ -20,12 +20,12 @@ const statuses = [...new Set(Object.values(routes).flat())]
     <meta name="description" content="Demo de agenda clínica y recuperación de cupos." />
     <title>Cupo Clínico · Agenda médica</title>
     <script is:inline>
-      // Apply the saved preference before the first paint.
+      // Aplicar la preferencia guardada antes de mostrar la página.
       let theme = window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
       try {
         const saved = localStorage.getItem('cupo-clinico-theme')
         if (saved === 'dark' || saved === 'light') theme = saved
-      } catch { /* Storage may be disabled. */ }
+      } catch { /* El almacenamiento puede estar deshabilitado. */ }
       document.documentElement.dataset.theme = theme
     </script>
   </head>
