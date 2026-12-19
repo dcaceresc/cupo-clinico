@@ -70,7 +70,7 @@ Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. 
 
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación es `pnpm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. Conecta una base de Upstash Redis y configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión. La URL publicada queda pendiente de desplegar con una cuenta de Vercel y sus variables.
+Importa esta carpeta como proyecto **Astro**. El comando de compilación es `pnpm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión.
 
 ## Fuera de alcance y validación
 
