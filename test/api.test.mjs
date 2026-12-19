@@ -88,6 +88,18 @@ test('Apply each date bound independently', async () => {
   assert.ok(after.state.agenda.every(row => row.fecha_hora >= '2026-12-17'))
 })
 
+test('CA5: query each day separately and flag PAC-052 on December 16', async () => {
+  let total = 0
+  for (const day of ['2026-12-16', '2026-12-17', '2026-12-18']) {
+    const { state, pagination } = await (await get(`desde=${day}&hasta=${day}&limit=100`)).json()
+    assert.ok(state.agenda.length > 0)
+    assert.ok(state.agenda.every(row => row.fecha_hora.startsWith(day)))
+    if (day === '2026-12-16') assert.ok(state.agenda.find(row => row.paciente_id === 'PAC-052')?.risk)
+    total += pagination.total
+  }
+  assert.equal(total, (await (await get('')).json()).pagination.total)
+})
+
 test('R1: reject early attendance without consuming the session version', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'cupo-api-'))
   try {

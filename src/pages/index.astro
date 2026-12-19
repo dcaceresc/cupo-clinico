@@ -7,8 +7,10 @@ import Button from '../components/ui/Button.astro'
 import PatientSearch from '../components/ui/PatientSearch.astro'
 import Pagination from '../components/ui/Pagination.astro'
 import IconButton from '../components/ui/IconButton.astro'
+import demo from '../data/demo.json'
 import { routes } from '../lib/agenda.mjs'
 import Icon from '../components/ui/Icon.astro'
+const days = [...new Set(demo.agenda.map(row => row.fecha_hora.slice(0, 10)))].sort()
 const statuses = [...new Set(Object.values(routes).flat())]
 ---
 <!doctype html>
@@ -70,11 +72,20 @@ const statuses = [...new Set(Object.values(routes).flat())]
             <h2 id="schedule-title" class="sr-only">Citas</h2>
             <div id="patient-filter" class="table-filters">
               <PatientSearch id="patient-search" />
+              <div class="flex items-center gap-2 max-sm:w-full max-sm:justify-between" role="group" aria-label="Navegar por día">
+                <IconButton id="previous-day" action="previous" label="Día anterior" />
+                <select id="agenda-day" class="control" aria-label="Día de la agenda">
+                  <option value="" disabled>Rango personalizado</option>
+                  {days.map(day => <option value={day}>{day.split('-').reverse().join('/')}</option>)}
+                  <option value="all">Todas las fechas</option>
+                </select>
+                <IconButton id="next-day" action="next" label="Día siguiente" />
+              </div>
               <div class="date-range" role="group" aria-label="Fechas de la agenda">
                 <label>Desde<input id="date-from" type="date" /></label>
                 <Icon name="chevron-right" class="size-4 text-muted" />
                 <label>Hasta<input id="date-to" type="date" /></label>
-                <IconButton id="reset-dates" action="clearDates" placement="end" />
+                <IconButton id="reset-dates" action="clearDates" label="Ver todas las fechas" placement="end" />
               </div>
               <label class="select-field"><Icon name="filter-outline" /><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
               <label class="select-field"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>

@@ -1,6 +1,6 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { absenceTime, initialState, earliestAction, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
+import { absenceTime, reference, initialState, earliestAction, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -56,11 +56,22 @@ const dateTo = $('date-to')
 let appointmentGroup = 'scheduled'
 let showingSlots = false
 const offerDialog = $('offer-dialog')
-function resetDates() {
-  dateFrom.value = ''
-  dateTo.value = ''
+const daySelect = $('agenda-day')
+const days = Array.from(daySelect.options, option => option.value).filter(day => day && day !== 'all')
+function setDay(day = reference.slice(0, 10)) {
+  dateFrom.value = dateTo.value = day
+  updateDayControls()
 }
-resetDates()
+
+function updateDayControls() {
+  const from = dateFrom.value
+  const to = dateTo.value
+  daySelect.value = !from && !to ? 'all' : from === to && days.includes(from) ? from : ''
+  $('previous-day').disabled = !days.some(day => day < (from || to))
+  $('next-day').disabled = !days.some(day => day > (to || from))
+  $('reset-dates').disabled = !from && !to
+}
+setDay()
 
 function params() {
   const query = new URLSearchParams({ group: appointmentGroup, page: page + 1, limit: pageSize })
@@ -253,7 +264,6 @@ function renderPagination(prefix, index, total, empty) {
 function renderAgenda() {
   const { counts, page: current, total } = view.pagination
   page = current - 1
-  $('reset-dates').disabled = !dateFrom.value && !dateTo.value
   for (const button of document.querySelectorAll('[data-group]')) {
     button.querySelector('span').textContent = counts[button.dataset.group]
   }
@@ -485,15 +495,21 @@ for (const field of [dateFrom, dateTo]) {
       const other = field === dateFrom ? dateTo : dateFrom
       other.value = field.value
     }
+    updateDayControls()
     page = 0
     refresh()
   })
 }
-$('reset-dates').addEventListener('click', () => {
-  resetDates()
+
+function showDay(day) {
+  setDay(day)
   page = 0
   refresh()
-})
+}
+$('previous-day').addEventListener('click', () => showDay(days.findLast(day => day < (dateFrom.value || dateTo.value))))
+$('next-day').addEventListener('click', () => showDay(days.find(day => day > (dateTo.value || dateFrom.value))))
+daySelect.addEventListener('change', () => showDay(daySelect.value === 'all' ? '' : daySelect.value))
+$('reset-dates').addEventListener('click', () => showDay(''))
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
 $('next').addEventListener('click', () => { page++; refresh() })
 $('prev').addEventListener('click', () => { page--; refresh() })
@@ -551,7 +567,7 @@ $('reset-demo').addEventListener('click', async () => {
   feedback()
   state = initialState(data)
   appointmentGroup = 'scheduled'
-  resetDates()
+  setDay()
   $('patient-search').value = ''
   $('waiting-search').value = ''
   page = 0
