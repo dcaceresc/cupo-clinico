@@ -29,6 +29,14 @@ La llegada puede registrarse antes del inicio. La atención exige que haya llega
 
 La misma persona puede recibir ofertas para horas distintas que no se crucen. Rechazar o dejar sin respuesta una de ellas conserva las demás. Al aceptar, sale de la lista de ese centro y especialidad. El sistema registra como descartadas (`unavailable`) las otras ofertas pendientes de esa lista y las incompatibles por horario. Cada cupo afectado pasa al siguiente candidato si aún hay tiempo y personas elegibles.
 
+## Defensa técnica con 5.000 personas
+
+Ejecuta `node scripts/benchmark-waiting.mjs`. El programa genera 5.000 candidatos del mismo centro y especialidad, conserva las 153 citas y comprueba el orden completo con una clave independiente en 31 ejecuciones. En una medición local con Node 26.15.1 la mediana fue **1,70 ms**. Se mide solo el filtrado y ordenamiento en memoria. El tiempo depende del equipo y excluye Redis, la red, la verificación del resultado y la interfaz.
+
+La prioridad clínica y el desempate se mantienen. Para cada cupo se construye un conjunto de pacientes ya contactados u ocupados, se recorre la lista una vez y se ordenan los elegibles. Con A citas, F ofertas previas, N personas y K elegibles, el coste esperado es `O(A + F + N + K log K)` y el espacio adicional es `O(A + F + K)`.
+
+El almacenamiento actual lee la sesión completa. Para crecer, indexaría las solicitudes por centro, especialidad, prioridad, fecha de ingreso y paciente, y las citas por paciente e intervalo. Consultaría el primer candidato compatible y volvería a verificar paciente y box en la transacción de confirmación.
+
 ## Stack y decisiones
 
 - Astro, Tailwind CSS 4 y JavaScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.

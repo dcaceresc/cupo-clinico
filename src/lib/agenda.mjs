@@ -27,11 +27,12 @@ const overlaps = (a, b) => stamp(a.fecha_hora) < end(b) && stamp(b.fecha_hora) <
 const sameQueue = (a, b) => a.centro_id === b.centro_id && a.especialidad_codigo === b.especialidad_codigo
 
 export function candidates(state, appointment, offers = []) {
-  return state.waiting.filter((person) =>
-    sameQueue(person, appointment)
-    && !offers.some((offer) => offer.paciente_id === person.paciente_id)
-    && !state.agenda.some((other) => person.paciente_id === other.paciente_id
-      && occupiesTime(other) && overlaps(other, appointment))
+  const excluded = new Set(offers.map(offer => offer.paciente_id))
+  for (const other of state.agenda) {
+    if (occupiesTime(other) && overlaps(other, appointment)) excluded.add(other.paciente_id)
+  }
+  return state.waiting.filter(person =>
+    sameQueue(person, appointment) && !excluded.has(person.paciente_id)
   ).sort(waitingOrder)
 }
 
