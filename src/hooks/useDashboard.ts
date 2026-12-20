@@ -3,7 +3,7 @@ import { createAgendaClient, offlineKey } from '../lib/dashboard/agenda-client.t
 import { createDashboard } from '../lib/dashboard/controller.ts'
 import { restoreWorkspace } from '../lib/dashboard/workspace.ts'
 
-export function useDashboard(onTick: (expired: string[]) => void) {
+export function useDashboard(onTick: () => void) {
   const [controller] = useState(createDashboard)
   const snapshot = useSyncExternalStore(controller.subscribe, controller.get, controller.get)
   const [offline, setOffline] = useState(true)
@@ -16,7 +16,7 @@ export function useDashboard(onTick: (expired: string[]) => void) {
     const client = createAgendaClient(local ? JSON.parse(document.getElementById('offline-data')!.textContent) : undefined)
     const stop = controller.start(client, local ? undefined : restoreWorkspace())
     const resume = () => {
-      if (!document.hidden && (local || controller.hasWorkspace())) controller.refresh()
+      if (!document.hidden && (local || controller.get().workspace)) controller.refresh()
     }
     const reload = (event: StorageEvent) => {
       if (event.key === offlineKey) controller.refresh()
@@ -31,31 +31,32 @@ export function useDashboard(onTick: (expired: string[]) => void) {
   }, [controller])
 
   useEffect(() => {
-    const view = snapshot.view
-    const clock = view?.state.clock
+    const view = snapshot.clock
+    const clock = view?.clock
     setTime(controller.time())
     if (!view || !clock) return
     let timer: ReturnType<typeof setTimeout>
     let retryAfter = 0
+    let refreshing = false
     const tick = () => {
       const elapsed = Math.max(0, controller.now() - clock.startedAt)
       timer = setTimeout(tick, 1000 - elapsed % 1000)
       const current = controller.time()
       setTime(current)
-      const { busy, detail } = controller.get()
-      if (busy || Date.now() < retryAfter) return
+      const { busy } = controller.get()
+      if (busy || refreshing || Date.now() < retryAfter) return
       const at = current.slice(0, 16)
-      const expired = view.slots.filter(row => row.fecha_hora <= at).map(row => row.cita_id)
-      if (!expired.length && (!view.nextCloseAt || at < view.nextCloseAt)
-        && at.startsWith(clock.day ?? clock.at.slice(0, 10))) return
-      controller.perform({ action: 'tick', id: detail?.cita_id }).then(result => {
-        if (result) notify(expired)
-        else retryAfter = Date.now() + 10_000
+      if ((!view.nextCloseAt || at < view.nextCloseAt) && at.startsWith(clock.day ?? clock.at.slice(0, 10))) return
+      refreshing = true
+      controller.refresh().then(() => {
+        refreshing = false
+        if (controller.get().error) retryAfter = Date.now() + 10_000
+        else notify()
       })
     }
     tick()
     return () => clearTimeout(timer)
-  }, [controller, snapshot.view])
+  }, [controller, snapshot.clock])
 
   return { controller, snapshot, time, offline }
 }

@@ -1,32 +1,32 @@
-import { memo, useState } from 'react'
-import { usePage } from '../../hooks/usePage.ts'
-import { waitingOrder } from '../../lib/agenda.ts'
-import { normalizePatientCode } from '../../lib/agenda-query.ts'
+import { useState } from 'react'
+import { usePage, useResource } from '../../hooks/useResource.ts'
+import { QueryStatus } from '../ui/QueryStatus.tsx'
 import { asDate } from '../../lib/dashboard/elements.ts'
 import { Button } from '../ui/Button.tsx'
-import type { AgendaView } from '../../lib/agenda-query.ts'
 import { Pagination } from '../ui/Pagination.tsx'
 import { PatientSearch } from '../ui/PatientSearch.tsx'
 
-export const WaitingList = memo(function WaitingList({ view, hidden }: { view: AgendaView, hidden: boolean }) {
+export default function WaitingList() {
   const [center, setCenter] = useState('')
   const [search, setSearch] = useState('')
-  const patient = normalizePatientCode(search)
-  const { items, controls, reset } = usePage(view.state.waiting.filter(row =>
-    (!center || row.centro_id === center) && normalizePatientCode(row.paciente_id).includes(patient)
-  ).sort(waitingOrder))
-
-  return <section className="panel schedule" id="waiting-view" aria-labelledby="waiting-title" hidden={hidden}>
+  const centers = useResource('centers', { limit: 100 })
+  const { query, controls, reset } = usePage('waiting', { center, patient: search })
+  return <section className="panel schedule" id="waiting-view" aria-labelledby="waiting-title">
     <h2 id="waiting-title" className="sr-only">Pacientes en espera</h2>
     <div id="waiting-filters" onChange={reset} className="table-filters">
       <PatientSearch id="waiting-search" value={search} onChange={setSearch} />
-      <label className="select-field"><select id="center" value={center} onChange={event => setCenter(event.target.value)} aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label>
+      <label className="select-field"><select id="center" value={center} onChange={event => setCenter(event.target.value)} aria-label="Filtrar por centro"><option value="">Todos los centros</option>
+        {centers.data?.items.map(row => <option key={row.centro_id} value={row.centro_id}>
+          {row.centro_id} · {row.centro_id === 'CEN-01' ? 'Providencia' : row.centro_id === 'CEN-02' ? 'Ñuñoa' : row.nombre}
+        </option>)}</select></label>
       <Button id="waiting-clear" action="clearFilters" onClick={() => {
         setSearch('')
         setCenter('')
         reset()
       }} />
     </div>
+    {centers.error && <QueryStatus query={centers} />}
+    <QueryStatus query={query} />
     <div className="overflow-x-auto">
       <table aria-labelledby="waiting-title">
         <thead>
@@ -39,17 +39,17 @@ export const WaitingList = memo(function WaitingList({ view, hidden }: { view: A
           </tr>
         </thead>
         <tbody id="waiting-rows">
-          {items.map(row => <tr key={row.paciente_id + row.especialidad + row.centro_id}>
+          {query.data?.items.map(row => <tr key={row.paciente_id + row.especialidad + row.centro_id}>
             <td className="whitespace-nowrap font-bold tabular-nums"><span className="block text-xs font-normal text-muted md:hidden">Ingreso</span>{asDate(row.fecha_ingreso)}</td>
             <td><strong>{row.paciente_id}</strong></td>
             <td>{row.especialidad}</td>
             <td>{row.centro_id}</td>
             <td><span className={'pill priority-' + row.prioridad.toLowerCase()}><i />{row.prioridad}</span></td>
           </tr>)}
-          {!items.length && <tr><td colSpan={5} className="empty">No hay pacientes en espera que coincidan con los filtros.</td></tr>}
+          {query.data && !query.data.items.length && <tr><td colSpan={5} className="empty">No hay pacientes en espera que coincidan con los filtros.</td></tr>}
         </tbody>
       </table>
     </div>
     <Pagination prefix="waiting-" label="Paginación de la lista de espera" empty="0 pacientes" {...controls} />
   </section>
-})
+}

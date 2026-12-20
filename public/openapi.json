@@ -143,7 +143,7 @@
       "get": {
         "tags": ["Consultas"], "operationId": "getOffers",
         "summary": "Consultar ofertas de la más reciente a la más antigua",
-        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Appointment"}, {"$ref": "#/components/parameters/V1Patient"}, {"$ref": "#/components/parameters/V1Reply"}, {"$ref": "#/components/parameters/V1Desde"}, {"$ref": "#/components/parameters/V1Hasta"}],
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Appointment"}, {"$ref": "#/components/parameters/V1Patient"}, {"$ref": "#/components/parameters/V1Reply"}, {"$ref": "#/components/parameters/V1Desde"}, {"$ref": "#/components/parameters/V1Hasta"}, {"$ref": "#/components/parameters/V1Search"}],
         "responses": {
           "200": {"description": "Consultar ofertas de la más reciente a la más antigua", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OfferView"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
           "400": {"$ref": "#/components/responses/V1Error400"},
@@ -309,7 +309,7 @@
         "summary": "Confirmar una cita",
         "description": "Solo para citas agendadas antes del término.",
         "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 2}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransitionRequest"}, "example": {"version": 2}}}},
         "responses": {
           "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "confirmada", "recovery": null, "offer": null, "replacement": null}}}}},
           "400": {"$ref": "#/components/responses/V1Error400"},
@@ -330,7 +330,7 @@
         "summary": "Registrar la llegada",
         "description": "Admite llegada anticipada para una cita confirmada.",
         "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 3}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransitionRequest"}, "example": {"version": 3}}}},
         "responses": {
           "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 4, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "llego", "recovery": null, "offer": null, "replacement": null}}}}},
           "400": {"$ref": "#/components/responses/V1Error400"},
@@ -351,7 +351,7 @@
         "summary": "Registrar la atención",
         "description": "Requiere llegada y que se haya alcanzado la hora de inicio.",
         "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 4}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransitionRequest"}, "example": {"version": 4}}}},
         "responses": {
           "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 5, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "atendida", "recovery": null, "offer": null, "replacement": null}}}}},
           "400": {"$ref": "#/components/responses/V1Error400"},
@@ -372,7 +372,7 @@
         "summary": "Cancelar una cita",
         "description": "Con 60 minutos de anticipación o más se intenta la primera oferta en la misma transacción.",
         "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"$ref": "#/components/parameters/V1Id"}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 2}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransitionRequest"}, "example": {"version": 2}}}},
         "responses": {
           "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0068", "estado": "cancelada", "recovery": "open", "offer": {"id": "CIT-0068:PAC-022", "paciente_id": "PAC-022"}, "replacement": null}}}}},
           "400": {"$ref": "#/components/responses/V1Error400"},
@@ -393,7 +393,7 @@
         "summary": "Registrar inasistencia",
         "description": "Disponible desde el minuto siguiente al inicio y antes del término.",
         "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
-        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 2}}}},
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TransitionRequest"}, "example": {"version": 2}}}},
         "responses": {
           "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "no_asistio", "recovery": null, "offer": null, "replacement": null}}}}},
           "400": {"$ref": "#/components/responses/V1Error400"},
@@ -550,6 +550,7 @@
       "V1Id": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"}, "example": "CIT-0068"},
       "V1Priority": {"in": "query", "name": "priority", "description": "Prioridad clínica", "schema": {"$ref": "#/components/schemas/Prioridad"}},
       "V1Reply": {"in": "query", "name": "reply", "description": "Respuesta de la oferta", "schema": {"type": "string", "enum": ["pending", "accepted", "rejected", "unanswered", "unavailable"]}},
+      "V1Search": {"in": "query", "name": "search", "description": "Buscar por código de cita, paciente o texto de la respuesta, sin distinguir tildes.", "schema": {"type": "string", "maxLength": 100}},
       "V1Center": {"in": "query", "name": "center", "description": "Código de centro", "schema": {"type": "string"}},
       "V1Appointment": {"in": "query", "name": "appointment", "description": "Código de cita", "schema": {"type": "string"}},
 
@@ -572,6 +573,7 @@
     "schemas": {
       "ResetRequest": {"type": "object", "required": ["workspace"], "properties": {"workspace": {"type": "string", "format": "uuid", "description": "UUID v4 nuevo en minúsculas. Genera uno con crypto.randomUUID() y consérvalo para los reintentos."}, "at": {"type": "string", "pattern": "^2026-12-1[678] ([01]\\d|2[0-3]):[0-5]\\d$", "description": "Minuto de la simulación, hora local.", "default": "2026-12-16 12:00"}}, "additionalProperties": false},
       "ClockRequest": {"type": "object", "required": ["version", "at"], "properties": {"version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "at": {"type": "string", "pattern": "^2026-12-1[678] ([01]\\d|2[0-3]):[0-5]\\d$", "description": "Minuto de la simulación, hora local."}}, "additionalProperties": false},
+      "TransitionRequest": {"oneOf": [{"$ref": "#/components/schemas/VersionRequest"}, {"type": "object", "required": ["version", "create"], "additionalProperties": false, "properties": {"version": {"const": 0}, "create": {"const": true, "description": "Crear la sesión con la primera transición sin iniciar el reloj. Requiere un workspace nuevo."}}}]},
       "VersionRequest": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}}, "additionalProperties": false},
       "ReplyRequest": {"type": "object", "required": ["version", "reply"], "properties": {"version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "reply": {"type": "string", "enum": ["accepted", "rejected", "unanswered"]}}, "additionalProperties": false},
       "ClockResult": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["workspace", "version", "serverNow", "clock"], "properties": {"workspace": {"type": "string", "format": "uuid"}, "version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "serverNow": {"type": "integer"}, "clock": {"type": "object", "properties": {"at": {"$ref": "#/components/schemas/HoraSimulada"}, "startedAt": {"type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix."}, "day": {"type": "string", "format": "date", "description": "Último día procesado."}}}}}}},
@@ -580,8 +582,8 @@
       "ReadMetadata": {"type": "object", "required": ["version", "serverNow"], "properties": {"version": {"type": "integer", "minimum": 0}, "serverNow": {"type": "integer", "minimum": 0, "description": "Tiempo Unix del servidor en milisegundos."}}},
       "PageInfo": {"type": "object", "required": ["page", "limit", "total"], "properties": {"page": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "total": {"type": "integer", "minimum": 0}}},
       "AppointmentPageInfo": {"allOf": [{"$ref": "#/components/schemas/PageInfo"}, {"type": "object", "required": ["counts"], "properties": {"counts": {"type": "object", "required": ["scheduled", "confirmed", "history"], "properties": {"scheduled": {"type": "integer", "minimum": 0}, "confirmed": {"type": "integer", "minimum": 0}, "history": {"type": "integer", "minimum": 0}}}}}]},
-      "ClockView": {"type": "object", "required": ["clock", "simulatedAt", "nextCloseAt"], "properties": {"clock": {"anyOf": [{"type": "object", "properties": {"at": {"$ref": "#/components/schemas/HoraSimulada"}, "startedAt": {"type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix."}, "day": {"type": "string", "format": "date", "description": "Último día procesado."}}}, {"type": "null"}]}, "simulatedAt": {"$ref": "#/components/schemas/HoraSimulada"}, "nextCloseAt": {"anyOf": [{"$ref": "#/components/schemas/HoraSimulada"}, {"type": "null"}], "description": "Próximo cierre de cita o vencimiento de cupo."}}},
-      "Slot": {"type": "object", "required": ["cita_id", "fecha_hora", "especialidad", "box", "profesional_id", "duracion_min", "centro_id"], "properties": {"cita_id": {"type": "string"}, "fecha_hora": {"$ref": "#/components/schemas/HoraSimulada"}, "especialidad": {"type": "string"}, "box": {"type": "string"}, "profesional_id": {"type": "string"}, "duracion_min": {"type": "integer", "minimum": 0}, "centro_id": {"type": "string"}}},
+      "ClockView": {"type": "object", "required": ["clock", "simulatedAt", "nextCloseAt", "pendingCount"], "properties": {"clock": {"anyOf": [{"type": "object", "properties": {"at": {"$ref": "#/components/schemas/HoraSimulada"}, "startedAt": {"type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix."}, "day": {"type": "string", "format": "date", "description": "Último día procesado."}}}, {"type": "null"}]}, "simulatedAt": {"$ref": "#/components/schemas/HoraSimulada"}, "nextCloseAt": {"anyOf": [{"$ref": "#/components/schemas/HoraSimulada"}, {"type": "null"}], "description": "Próximo cierre de cita o vencimiento de cupo."}, "pendingCount": {"type": "integer", "minimum": 0, "description": "Cupos con una oferta pendiente en la sesión."}}},
+      "Slot": {"type": "object", "required": ["cita_id", "fecha_hora", "especialidad", "box", "profesional_id", "duracion_min", "centro_id", "paciente_id", "priority"], "properties": {"cita_id": {"type": "string"}, "fecha_hora": {"$ref": "#/components/schemas/HoraSimulada"}, "especialidad": {"type": "string"}, "box": {"type": "string"}, "profesional_id": {"type": "string"}, "duracion_min": {"type": "integer", "minimum": 0}, "centro_id": {"type": "string"}, "paciente_id": {"type": "string"}, "priority": {"$ref": "#/components/schemas/Prioridad"}}},
       "OfferView": {"allOf": [{"$ref": "#/components/schemas/Oferta"}, {"type": "object", "required": ["id", "cita_id"], "properties": {"id": {"type": "string", "description": "Identificador de cita y paciente separados por dos puntos."}, "cita_id": {"type": "string"}}}]},
       "Metrics": {"type": "object", "required": ["released", "assigned", "late", "exhausted", "previous", "missed"], "properties": {"released": {"type": "integer", "minimum": 0}, "assigned": {"type": "integer", "minimum": 0}, "late": {"type": "integer", "minimum": 0}, "exhausted": {"type": "integer", "minimum": 0}, "previous": {"type": "integer", "minimum": 0}, "missed": {"type": "integer", "minimum": 0}}},
       "Reminder": {"type": "object", "required": ["paciente_id", "fecha_hora", "especialidad", "absences"], "properties": {"paciente_id": {"type": "string"}, "fecha_hora": {"$ref": "#/components/schemas/HoraSimulada"}, "especialidad": {"type": "string"}, "absences": {"type": "integer", "minimum": 0}}},

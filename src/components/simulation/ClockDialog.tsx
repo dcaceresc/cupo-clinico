@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import type { AgendaView } from '../../lib/agenda-query.ts'
+import type { Resources } from '../../lib/dashboard/agenda-client.ts'
 import { Button } from '../ui/Button.tsx'
 import { Dialog } from '../ui/Dialog.tsx'
 
 interface Props {
   days: string[]
-  view: AgendaView
+  view: Resources['clock']
+  hasSession: boolean
   time: string
   busy: boolean
   error: string
@@ -13,13 +14,12 @@ interface Props {
   onApply: (at: string, fresh: boolean) => void
 }
 
-export function ClockDialog({ days, view, time, busy, error, onDismiss, onApply }: Props) {
+export default function ClockDialog({ days, view, hasSession, time, busy, error, onDismiss, onApply }: Props) {
   const [date, setDate] = useState(time.slice(0, 10))
   const [hour, setHour] = useState(time.slice(11, 16))
   const [consent, setConsent] = useState<string>()
   const at = date + ' ' + hour
-  const { clock, events } = view.state
-  const rewind = Boolean((clock || events.length) && at < time.slice(0, 16)) || events.some(item => item.at.slice(0, 16) > at)
+  const rewind = (hasSession || Boolean(view.clock)) && at < time.slice(0, 16)
   const confirmed = consent === at
 
   return <Dialog id="clock-dialog" title="clock-heading" busy={busy} onDismiss={onDismiss}>

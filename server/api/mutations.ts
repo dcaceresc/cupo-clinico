@@ -17,6 +17,7 @@ const version = z.int().nonnegative()
 const resetBody = z.strictObject({ workspace: workspaceId, at: at.default(reference) })
 const clockBody = z.strictObject({ version, at })
 const versionBody = z.strictObject({ version })
+const firstTransition = z.strictObject({ version: z.literal(0), create: z.literal(true) })
 const replyBody = z.strictObject({ version, reply: z.enum(['accepted', 'rejected', 'unanswered']) })
 
 function parseMutation(operation: Exclude<Operation, 'reset'>, id: string, body: unknown): AgendaMutation | null {
@@ -75,11 +76,16 @@ export async function writeResource(request: Request, workspace: string | null, 
   if (body instanceof Response) return body
 
   let input: AgendaMutation | null
+  let create = operation === 'reset'
   if (operation === 'reset') {
     const parsed = resetBody.safeParse(body)
     if (!parsed.success) return apiError('invalidAction')
     workspace = parsed.data.workspace
     input = { action: 'clock', version: 0, at: parsed.data.at }
+  } else if (operation in transitions && firstTransition.safeParse(body).success) {
+    // La primera transición guarda la plantilla sin poner en marcha el reloj.
+    create = true
+    input = parseMutation(operation, id, { version: 0 })
   } else {
     input = parseMutation(operation, id, body)
   }
@@ -87,7 +93,7 @@ export async function writeResource(request: Request, workspace: string | null, 
   try {
     const agenda = await service()
     if (!agenda) return apiError('unconfigured')
-    const result = await agenda.mutate(workspace, input, operation === 'reset')
+    const result = await agenda.mutate(workspace, input, create)
     return typeof result === 'string' ? apiError(result) : apiSuccess(result)
   } catch {
     return apiError('unavailable')

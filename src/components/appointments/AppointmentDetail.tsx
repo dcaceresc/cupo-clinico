@@ -1,6 +1,10 @@
 import { useState } from 'react'
-import type { AgendaState, NextStatus, Recovery } from '../../lib/agenda-types.ts'
-import type { AgendaRow, DashboardController } from '../../lib/dashboard/controller.ts'
+import type { NextStatus } from '../../lib/agenda-types.ts'
+import type { Outcome } from '../../lib/dashboard/agenda-client.ts'
+import { usePage, useResource } from '../../hooks/useResource.ts'
+import { QueryStatus } from '../ui/QueryStatus.tsx'
+import { Pagination } from '../ui/Pagination.tsx'
+import type { DashboardController } from '../../lib/dashboard/controller.ts'
 import { automaticCloseTime, earliestAction, manualAbsenceStart, routes } from '../../lib/agenda.ts'
 import { buttons } from '../../lib/button-config.ts'
 import { asDate, asDateTime } from '../../lib/dashboard/elements.ts'
@@ -10,28 +14,30 @@ import { ClockCaption } from '../simulation/Clock.tsx'
 import { StatusPill } from './AppointmentRows.tsx'
 
 interface Props {
-  row: AgendaRow
-  state: AgendaState
+  id: string
+  onDismiss: () => void
   time: string
   busy: boolean
   controller: DashboardController
-  onCancel: (id: string, recovery: Recovery) => void
+  onCancel: (id: string, recovery: Outcome['recovery']) => void
 }
 
-export function AppointmentDetail({ row, state, time, busy, controller, onCancel }: Props) {
+export default function AppointmentDetail({ id, onDismiss: close, time, busy, controller, onCancel }: Props) {
   const [feedback, setFeedback] = useState('')
-  const statuses = routes[row.estado] ?? []
-  const minimum = earliestAction(state, row)
-  const closeAt = automaticCloseTime(row)
-  const close = () => controller.select()
+  const detail = useResource('appointment', { id })
+  const { query: history, controls } = usePage('events', { id })
+  const row = detail.data
+  const statuses = row ? routes[row.estado] ?? [] : []
+  const minimum = row ? earliestAction({ events: history.data?.items ?? [], recoveries: {} }, row) : ''
+  const closeAt = row ? automaticCloseTime(row) : null
 
   async function transition(status: NextStatus) {
-    const result = await controller.perform({ action: 'transition', id: row.cita_id, status })
+    const result = await controller.perform({ action: 'transition', id, status })
     if (!result) {
       setFeedback(controller.get().error || 'El estado de la cita o el horario no permite este cambio.')
     } else if (status === 'cancelada') {
       close()
-      onCancel(row.cita_id, result.state.recoveries[row.cita_id])
+      onCancel(id, result.recovery)
     } else setFeedback('Cita actualizada.')
   }
 
@@ -40,7 +46,8 @@ export function AppointmentDetail({ row, state, time, busy, controller, onCancel
       <IconButton action="close" label="Cerrar detalle" disabled={busy} onClick={close} />
     </div>
     <div id="detail">
-      <div className="detail-body p-6">
+      <QueryStatus query={detail} />
+      {row && <div className="detail-body p-6">
         <p className="eyebrow">{row.cita_id} · {row.centro_id}</p>
         <h3>{row.especialidad}</h3>
         <p>{asDate(row.fecha_hora)} · {row.fecha_hora.slice(11)} · Box {row.box} · {row.paciente_id}</p>
@@ -52,12 +59,21 @@ export function AppointmentDetail({ row, state, time, busy, controller, onCancel
             const limit = status === 'no_asistio' ? manualAbsenceStart(row) : minimum
             return <Button key={status} action={status} data-status={status}
               label={time < limit ? buttons[status].label + ' desde ' + asDateTime(limit) : undefined}
-              disabled={busy || time < minimum || time < limit || (closeAt !== null && time >= closeAt)}
+              disabled={busy || !history.data || time < minimum || time < limit || (closeAt !== null && time >= closeAt)}
               onClick={() => transition(status)} />
           })}</div>
         </>}
         <p className="feedback" role="status">{feedback}</p>
-      </div>
+        <QueryStatus query={history} />
+        {history.data && <details className="mt-3 text-sm">
+          <summary className="cursor-pointer font-bold">Historial de la cita</summary>
+          {history.data.items.map((item, index) => <p className="mt-2" key={index}>
+            {asDateTime(item.at)} · {item.label}. {item.detail}
+          </p>)}
+          {!history.data.items.length && <p>Sin movimientos registrados.</p>}
+          {controls.total > history.data.pagination.limit && <Pagination {...controls} prefix="events-" label="Historial de cita" empty="0 movimientos" />}
+        </details>}
+      </div>}
     </div>
     <div className="flex justify-end border-t border-line px-6 py-4"><Button action="close" disabled={busy} onClick={close} /></div>
   </Dialog>

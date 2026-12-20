@@ -93,8 +93,8 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     return { ...view(query, input?.id ?? appointment), workspace: key, version, serverNow }
   }
 
-  async function mutate(workspace: string, mutation: AgendaMutation, reset = false) {
-    const result = await resolve(reset ? null : workspace, { mutation, create: reset ? workspace : undefined })
+  async function mutate(workspace: string, mutation: AgendaMutation, create = false) {
+    const result = await resolve(create ? null : workspace, { mutation, create: create ? workspace : undefined })
     if (typeof result === 'string') return result
     const { state, serverNow, version } = result
     const metadata = { workspace, version, serverNow }

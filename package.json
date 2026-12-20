@@ -36,6 +36,7 @@
     "@neon/env": "^2.1.30",
     "@scalar/api-reference": "^1.88.2",
     "@scalar/astro": "^0.4.50",
+    "@tanstack/react-query": "^5.108.9",
     "astro": "7.5.2",
     "drizzle-orm": "^0.45.4",
     "pg": "^8.23.1",

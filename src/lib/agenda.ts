@@ -66,7 +66,7 @@ export function slotOccupied(state: AgendaState, appointment: Appointment) {
     && overlaps(other, appointment))
 }
 
-export function earliestAction(state: AgendaState, appointment: Appointment) {
+export function earliestAction(state: Pick<AgendaState, 'events' | 'recoveries'>, appointment: Appointment) {
   const id = appointment.cita_id
   // La aceptación se registra en la cita cancelada, incluso en reemplazos sucesivos.
   const parent = id.endsWith('-R') ? state.recoveries[id.slice(0, -2)] : undefined

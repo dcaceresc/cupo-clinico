@@ -44,6 +44,17 @@ function fixture(template = data) {
     saved: async () => (await repository.read(workspace))!.load() }
 }
 
+test('R1: create a session on the first transition without starting the simulation clock', async () => {
+  const { write, ok, saved } = fixture()
+  const input = { version: 0, create: true }
+  assert.equal((await write('offer', input)).status, 400)
+  assert.equal((await write('confirm', { version: 1, create: true }, 'CIT-0069')).status, 400)
+  assert.equal((await ok('confirm', input, 'CIT-0069')).version, 1)
+  assert.equal((await saved()).state.clock, undefined)
+  assert.equal((await write('confirm', input, 'CIT-0069')).status, 409)
+  assert.equal((await saved()).version, 1)
+})
+
 test('R1: reset starts the clock once and clock updates respect version and direction', async () => {
   const { write, ok, workspace, advance, saved } = fixture()
   assert.equal((await write('confirm', { version: 1 })).status, 404)

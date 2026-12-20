@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { Database, Transaction } from '../db/connection.ts'
 import type { ResourceQuery } from '../../src/lib/agenda-query.ts'
-import { pagination } from '../../src/lib/agenda-query.ts'
+import { normalizeSearch, pagination, replyLabels } from '../../src/lib/agenda-query.ts'
 import { absenceWindowStart, reference, simulatedTime } from '../../src/lib/agenda.ts'
 import { templateId } from '../db/rows.ts'
 
@@ -21,6 +21,8 @@ function patient(column: SQL, q: ResourceQuery) {
 
 function schedule(key: string, q: ResourceQuery) {
   return sql`from appointments a join specialties s on s.code = a.specialty_code
+    ${q.resource === 'slots' ? sql`join offers pending on pending.session_id = a.session_id
+      and pending.appointment_id = a.id and pending.reply = 'pending'` : sql.empty()}
     where a.session_id = ${key} ${dates(sql`a.starts_at`, q)} ${patient(sql`a.patient_id`, q)}
     ${q.center ? sql`and a.center_id = ${q.center}` : sql.empty()}
     ${q.specialty ? sql`and s.name = ${q.specialty}` : sql.empty()}
@@ -115,14 +117,19 @@ async function project(tx: Transaction, key: string, q: ResourceQuery) {
       return waitingPage(tx, key, q)
     case 'slots':
       return page(tx, q, sql`a.id as cita_id, ${dateTime(sql`a.starts_at`)} as fecha_hora, s.name as especialidad,
-        a.box, a.professional_id as profesional_id, a.duration_minutes as duracion_min, a.center_id as centro_id`,
-        sql`${schedule(key, q)} and exists (select 1 from recoveries r where r.session_id = a.session_id
-          and r.appointment_id = a.id and r.status = 'open')`, sql`a.starts_at, a.id`)
+        a.box, a.professional_id as profesional_id, a.duration_minutes as duracion_min, a.center_id as centro_id,
+        pending.patient_id as paciente_id, pending.priority`,
+        schedule(key, q), sql`a.starts_at, a.id`)
     case 'offers': {
+      const search = normalizeSearch(q.search ?? '')
+      const replies = Object.entries(replyLabels).filter(([, label]) => normalizeSearch(label).includes(search)).map(([key]) => key)
       const result = await page(tx, q, sql`appointment_id || ':' || patient_id as id, appointment_id as cita_id,
         patient_id as paciente_id, priority, entered::text, ${precise(sql`o.at`, sql`with_seconds`)} as at, actor, reply,
         ${precise(sql`responded_at`, sql`response_with_seconds`)} as "respondedAt", answered_by as "answeredBy"`,
         sql`from offers o where session_id = ${key} ${dates(sql`o.at`, q)} ${patient(sql`patient_id`, q)}
+          ${search ? sql`and (strpos(replace(upper(appointment_id), '-', ''), ${search}) > 0
+            or strpos(replace(upper(patient_id), '-', ''), ${search}) > 0
+            or reply::text = any(${sql.param(replies)}::text[]))` : sql.empty()}
           ${q.appointment ? sql`and appointment_id = ${q.appointment}` : sql.empty()}
           ${q.reply ? sql`and reply = ${q.reply}` : sql.empty()}`, sql`o.at desc, appointment_id, patient_id`)
       for (const row of result.items) {
@@ -166,8 +173,10 @@ export function postgresResource(db: Database, workspace: string | null, q: Reso
   const key = workspace ?? templateId
   return db.transaction(async tx => {
     const [row] = (await tx.execute<{
-      version: number, at: string | null, started: string, day: string, deadline: string | null
+      pending: number, version: number, at: string | null, started: string, day: string, deadline: string | null
     }>(sql`select s.version, ${dateTime(sql`c.at`)} as at, c.started_at_ms as started, c.day::text,
+      case when ${q.resource === 'clock'} then (select count(*)::int from recoveries
+        where session_id = s.id and status = 'open') end as pending,
       case when c.at is not null or ${q.resource === 'clock'} then (
         select ${dateTime(sql`min(case when r.status = 'open' then a.starts_at
           else a.starts_at + make_interval(mins => a.duration_minutes) end)`)}
@@ -182,7 +191,7 @@ export function postgresResource(db: Database, workspace: string | null, q: Reso
       return 'expired' as const
     }
     const meta = { version: row.version, serverNow: now }
-    const data = q.resource === 'clock' ? { clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }
+    const data = q.resource === 'clock' ? { pendingCount: row.pending, clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }
       : q.resource === 'session' ? { workspace, ...meta } : await project(tx, key, q)
     return { data, meta }
   }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
