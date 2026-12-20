@@ -1,5 +1,6 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
 import type { AgendaClient, AgendaRow, Change, Name, Outcome, Params, Resources } from './agenda-client.ts'
+import { pageSize } from './elements.ts'
 import { ApiError } from './agenda-client.ts'
 import { needsClockRefresh, reference, simulatedTime } from '../simulation-time.ts'
 import { publishChange, restoreWorkspace, saveWorkspace } from './workspace.ts'
@@ -196,6 +197,15 @@ export function createDashboard() {
     return refresh(workspace)
   }
 
+  function prefetchHistory(id: string) {
+    if (client.offline || snapshot.busy || !snapshot.clock || document.hidden) return
+    const connection = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection
+    if (connection?.saveData || cache.isFetching({ queryKey: [snapshot.workspace, 'events'] }) >= 2) return
+    void cache
+      .query(resourceOptions(client, snapshot.workspace, 'events', { id, page: 1, limit: pageSize }))
+      .catch(() => undefined)
+  }
+
   function prepareDetail(id: string, params: Params) {
     const page = resourceOptions(client, snapshot.workspace, 'appointments', params)
     const result = cache.getQueryData(page.queryKey)
@@ -235,6 +245,29 @@ export function createDashboard() {
       data: { items: [pendingOffer], pagination: { page: 1, limit: 1, total: 1 } },
       meta,
     })
+    // Solo con un cupo conocido se puede construir la página completa sin consultar su orden.
+    if (clockView.pendingCount === 1) {
+      const slots = resourceOptions(client, workspace, 'slots', { page: 1, limit: pageSize })
+      const { cita_id, fecha_hora, especialidad, box, profesional_id, duracion_min, centro_id } = row
+      const { paciente_id, priority } = pendingOffer
+      const item = {
+        cita_id,
+        fecha_hora,
+        especialidad,
+        box,
+        profesional_id,
+        duracion_min,
+        centro_id,
+        paciente_id,
+        priority,
+      }
+      cache.setQueryData(slots.queryKey, {
+        data: { items: [item], pagination: { page: 1, limit: pageSize, total: 1 } },
+        meta,
+      })
+    } else {
+      cache.removeQueries({ queryKey: [workspace, 'slots'], type: 'inactive' })
+    }
     origin = serverNow - performance.now()
     update({ workspace, clock: clockView, version, error: '' })
     // Las demás vistas se revalidan sin bloquear el diálogo de la oferta.
@@ -292,6 +325,7 @@ export function createDashboard() {
     time,
     perform,
     prepareDetail,
+    prefetchHistory,
     get: () => snapshot,
     options: <K extends Name>(name: K, params: Params) => resourceOptions(client, snapshot.workspace, name, params),
     subscribe(listener: () => void) {

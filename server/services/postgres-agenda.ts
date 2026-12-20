@@ -19,15 +19,15 @@ import {
   nextCandidate,
   nextCandidates,
   previousOffer,
-  readClock,
+  readActionContext,
   startSession,
 } from '../repositories/postgres-context.ts'
+import type { Context } from '../repositories/postgres-context.ts'
 import { changes, flush } from '../repositories/postgres-changes.ts'
 import type { Changes } from '../repositories/postgres-changes.ts'
 import { agendaOperations } from './agenda-service.ts'
 import type { Failure } from './agenda-service.ts'
 
-type Context = Awaited<ReturnType<typeof appointmentContext>>
 type Command = Exclude<AgendaMutation, { action: 'clock' }>
 
 // Conservar las referencias de la oferta y el estado anterior solo para esta cita.
@@ -86,11 +86,11 @@ async function apply(
   tx: Transaction,
   key: string,
   input: Command,
+  context: Context | null,
   clock: Clock | undefined,
   instant: number,
   batch: Changes,
 ) {
-  const context = await appointmentContext(tx, key, input.id)
   if (!context) return 'missingAppointment' as const
   const { state, collect, pending } = scope(context, clock)
   const row = context.appointment
@@ -100,8 +100,10 @@ async function apply(
   }
   const accepting = input.action === 'reply' && input.reply === 'accepted'
   const retry = input.action === 'offer' && !pending && context.recovery?.status === 'exhausted'
+  let checkOffers = false
   if (accepting || retry) {
-    const { occupied, eligible } = await availability(tx, key, row, accepting ? input.patient : undefined)
+    const { occupied, eligible, otherOffers } = await availability(tx, key, row, accepting ? input.patient : undefined)
+    checkOffers = otherOffers
     if (occupied) return 'rejected' as const
     if (eligible) state.waiting.push(eligible)
   }
@@ -113,7 +115,7 @@ async function apply(
   const result: { accepted: boolean; changed: boolean; error?: Failure } = processMutation(state, input, instant)
   if (!result.accepted) return result.error ?? ('rejected' as const)
   collect(batch)
-  return { state, changed: result.changed }
+  return { state, changed: result.changed, checkOffers }
 }
 
 async function reassign(tx: Transaction, key: string, replacement: NonNullable<Changes['replacement']>, at: string) {
@@ -154,12 +156,11 @@ export function postgresAgenda(db: Database, now: () => number) {
         }
         const instant = now()
         const cancelling = input?.action === 'transition' && input.status === 'cancelada'
-        const { clock, latest, deadline, pending } = await readClock(
-          tx,
-          key,
-          input?.action === 'clock',
-          cancelling || input?.action === 'reply',
-        )
+        const { clock, latest, deadline, pending, detail } = await readActionContext(tx, key, {
+          id: input && input.action !== 'clock' ? input.id : undefined,
+          setting: input?.action === 'clock',
+          includePending: cancelling || input?.action === 'reply',
+        })
         const current = simulatedTime(clock, instant)
         const closures =
           clock && (clock.day !== current.slice(0, 10) || (deadline && deadline <= current))
@@ -169,6 +170,7 @@ export function postgresAgenda(db: Database, now: () => number) {
         let state: AgendaState = { agenda: [], waiting: [], events: [], recoveries: {}, clock }
         const batch = changes()
         let failure: Failure | undefined
+        let checkOffers = false
         if (input?.action === 'clock') {
           const setting = clockSetting(clock, input.at, instant, latest)
           if (!setting) failure = 'rejected'
@@ -184,10 +186,15 @@ export function postgresAgenda(db: Database, now: () => number) {
           // La oferta estaba vigente al comenzar la petición, pero venció antes de la respuesta.
           failure = 'rejected'
         } else if (input) {
-          const result = await apply(tx, key, input, clock, instant, batch)
+          // Si un cierre modificó la cita, la lectura inicial ya no describe su estado.
+          const context = closures?.events.some(event => event.appointment === input.id)
+            ? await appointmentContext(tx, key, input.id)
+            : detail
+          const result = await apply(tx, key, input, context, clock, instant, batch)
           if (typeof result === 'string') failure = result
           else {
             state = result.state
+            checkOffers = result.checkOffers
             changed ||= result.changed
           }
         }
@@ -196,7 +203,8 @@ export function postgresAgenda(db: Database, now: () => number) {
         if (changed) {
           await flush(tx, key, batch, true)
           session.version++
-          if (batch.replacement) await reassign(tx, key, batch.replacement, batch.answers[0].respondedAt!)
+          if (checkOffers && batch.replacement)
+            await reassign(tx, key, batch.replacement, batch.answers[0].respondedAt!)
         }
         if (failure) return failure
         const serverNow = now()

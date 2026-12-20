@@ -1,6 +1,6 @@
 # Cómo funciona Cupo Clínico
 
-**Abrir una cita y guardar un cambio siguen caminos distintos.** Al abrir el detalle, React reutiliza la cita visible de la versión actual y pide la primera página del historial si todavía no está en caché. Para confirmarla, envía el identificador y la versión de la sesión. El servidor verifica la versión y procesa solo los vencimientos y los datos necesarios para esa acción. Una confirmación ordinaria en una sesión existente no consulta la lista de espera.
+**Abrir una cita y guardar un cambio siguen caminos distintos.** Al abrir el detalle, React reutiliza la cita visible de la versión actual y el historial disponible en caché. Para confirmarla, envía el identificador y la versión de la sesión. El servidor verifica la versión y procesa solo los vencimientos y los datos necesarios para esa acción. Una confirmación ordinaria en una sesión existente no consulta la lista de espera.
 
 La [plantilla de la demo](../src/data/demo.json) contiene **153 citas y 40 entradas en espera**. Las [5.000 entradas](../scripts/waiting-fixture.ts) pertenecen a una prueba de rendimiento. Las cantidades reales de cada sesión pueden cambiar.
 
@@ -61,7 +61,7 @@ Al cambiar un filtro se vuelve a la primera página. Para buscar un paciente se 
 
 Seguiremos la cita ficticia **CIT-0053**, del 17 de diciembre. Los ejemplos usan un UUID y una hora de servidor de ejemplo. La confirmación y la cancelación se reprodujeron con el servicio de agenda en memoria y los datos de la demo.
 
-[AppointmentDetail](../src/components/appointments/AppointmentDetail.tsx) utiliza dos recursos. Si la página visible corresponde a la versión actual y no se ha invalidado, React muestra la ficha desde la fila y solo pide el historial que falte. Las acciones esperan al historial para comprobar sus límites horarios. Si falta la ficha se consulta por ID. Cada lectura requiere una sentencia SQL cuando no hay vencimientos pendientes.
+[AppointmentDetail](../src/components/appointments/AppointmentDetail.tsx) utiliza dos recursos. Si la página visible corresponde a la versión actual y no se ha invalidado, React muestra la ficha desde la fila y solo pide el historial que falte. Las acciones esperan al historial para comprobar sus límites horarios. En línea, mantener el cursor o el foco sobre el botón de detalle durante 100 ms adelanta la primera página del historial. El navegador omite la precarga si detecta ahorro de datos o si la pestaña está oculta y limita estas lecturas a dos simultáneas. Si falta la ficha se consulta por ID. Cada lectura requiere una sentencia SQL cuando no hay vencimientos pendientes.
 
 ```http
 GET /api/v1/appointments/CIT-0053
@@ -114,8 +114,10 @@ sequenceDiagram
     else Primera transición
         S->>P: Copiar plantilla dentro de PostgreSQL
     end
-    S->>P: Consultar reloj y procesar vencimientos si existen
-    S->>P: Leer CIT-0053 y sus antecedentes
+    S->>P: Leer reloj, CIT-0053 y antecedentes juntos
+    opt Hay vencimientos
+        S->>P: Procesar cierres y releer la cita si cambió
+    end
     S->>S: Validar la acción
     S->>P: Guardar cambios, incrementar versión y confirmar
     P-->>S: Guardado correcto
@@ -144,9 +146,9 @@ En una sesión existente solo se envía la versión actual en el cuerpo, por eje
 1. El middleware comprueba que haya como máximo un `workspace` y que sea un UUID v4 en minúsculas. La ruta valida el método, el tipo JSON, el tamaño máximo de 2.048 bytes y los campos permitidos.
 2. La API convierte `confirm` en la orden interna `{ action: 'transition', id: 'CIT-0053', status: 'confirmada', version: 0 }`. La creación se indica aparte.
 3. El [servicio](../server/services/postgres-agenda.ts) abre una transacción. Para una sesión nueva reserva el UUID y copia las citas y la espera desde la plantilla mediante `INSERT ... SELECT` en PostgreSQL. Si se rechaza la primera acción, revierte la creación.
-4. El [repositorio](../server/repositories/postgres-context.ts) bloquea la fila de sesión con `SELECT ... FOR UPDATE`. Si la versión es antigua, la operación termina con 409 antes de consultar la cita. Una vez obtenido el bloqueo se lee el reloj para ver los cambios de quien escribió antes.
+4. En una sesión existente, el [repositorio](../server/repositories/postgres-context.ts) bloquea la fila de sesión con `SELECT ... FOR UPDATE`. Si la versión es antigua, la operación termina con 409 antes de consultar la cita. Tras comprobar la versión, una sola sentencia lee el reloj y la cita con sus antecedentes.
 5. Cuando hay vencimientos, se procesan en orden de agenda los que correspondan al instante del servidor. Se guardan por lotes, incluidos los que queden fuera de la página visible. Estos cierres pueden persistir aunque se rechace la acción del usuario.
-6. Se carga la cita por sesión e ID, junto con su último evento, su recuperación y oferta pendiente si existen. En un reemplazo se consulta también la aceptación que lo originó. Las reglas compartidas con la demo validan la transición.
+6. La validación usa la cita, su último evento, la recuperación y la oferta pendiente si existen. En un reemplazo se tiene en cuenta la aceptación que lo originó. Si un cierre modificó la cita, se vuelve a consultar antes de validar. Las reglas compartidas con la demo validan la transición.
 7. El [repositorio de cambios](../server/repositories/postgres-changes.ts) actualiza el estado, agrega el evento y aumenta la versión una vez dentro de la misma transacción. El reloj solo se escribe cuando cambia su configuración o el día. Reaplicar el minuto actual conserva los segundos e incrementa la versión para mantener el contrato de la API.
 
 ### Lo que recibe React
@@ -168,7 +170,7 @@ En una sesión existente solo se envía la versión actual en el cuerpo, por eje
 
 El navegador conserva el nuevo UUID y limpia la caché al cambiar de sesión. Vuelve a consultar el reloj y carga las vistas activas con la nueva clave. La cita sale de Agendadas y aparece en Confirmadas. El detalle queda abierto y muestra el resultado.
 
-**Coste de una confirmación posterior.** En una sesión existente sin cierres pendientes, el servicio recibe tres filas de PostgreSQL. Una contiene la versión, otra los datos de sincronización y la última la cita con sus antecedentes. Este recuento excluye las consultas posteriores de React.
+**Coste de una confirmación posterior.** En una sesión existente sin cierres pendientes, el servicio recibe dos filas de PostgreSQL. La primera contiene la versión y la segunda reúne los datos de sincronización y la cita con sus antecedentes. Este recuento excluye las consultas posteriores de React.
 
 ## 5. Cancelar y reasignar un cupo
 
@@ -215,7 +217,7 @@ La selección se hace en el servidor. Busca el mismo centro y especialidad, excl
 
 El ejemplo muestra los campos obligatorios. Cuando se genera una oferta, `pendingOffer` incluye además su prioridad, fecha de ingreso, hora y actor. Si no hubo otros vencimientos, `clockView` contiene el reloj, la hora simulada, el próximo cierre y la cantidad de cupos pendientes. Ambos campos son opcionales.
 
-React publica la versión confirmada, actualiza la ficha, guarda la oferta en la caché de esa sesión y abre [el diálogo de oferta](../src/components/offers/OfferDialog.tsx). La agenda se actualiza en segundo plano. Al rechazar o registrar una llamada sin respuesta se puede mostrar al siguiente paciente por la misma vía.
+React publica la versión confirmada, actualiza la ficha, guarda la oferta en la caché de esa sesión y abre [el diálogo de oferta](../src/components/offers/OfferDialog.tsx). La agenda se actualiza en segundo plano. Si el contador indica un solo cupo, la pestaña de cupos utiliza la oferta confirmada y los datos del horario. Si hay varios se consulta la página ordenada en PostgreSQL. Al rechazar o registrar una llamada sin respuesta se puede mostrar al siguiente paciente por la misma vía.
 
 Si faltan datos o ya hay otro cierre pendiente, el controlador vuelve a sincronizar el reloj. El diálogo puede recuperar la cita y solicitar `GET /api/v1/offers?appointment=CIT-0053&reply=pending&page=1&limit=1` con el mismo `workspace`.
 

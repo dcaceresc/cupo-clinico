@@ -6,19 +6,25 @@ import { templateId } from '../db/rows.ts'
 import { eligibleCandidates, nextDeadline } from './postgres-resources.ts'
 
 export async function startSession(tx: Transaction, key: string) {
-  const created = await tx.execute(sql`insert into sessions(id) values (${key}) on conflict do nothing returning id`)
-  if (!created.rowCount) return false
-  // Copiar dentro de PostgreSQL conserva el orden sin transferir la plantilla al proceso.
-  const result = await tx.execute(sql`with queue as (
-    insert into waiting_list(session_id,patient_id,center_id,specialty_code,priority,entered)
-    select ${key},patient_id,center_id,specialty_code,priority,entered from waiting_list
-    where session_id=${templateId} order by position)
-    insert into appointments(session_id,id,patient_id,professional_id,specialty_code,consultation_type,
-      center_id,box,starts_at,duration_minutes,status)
-    select ${key},id,patient_id,professional_id,specialty_code,consultation_type,
-      center_id,box,starts_at,duration_minutes,status from appointments
-    where session_id=${templateId} order by position`)
-  if (!result.rowCount) throw new Error('Missing demo template.')
+  // La copia depende del UUID reservado. Un conflicto deja ambas tablas intactas.
+  const [result] = (
+    await tx.execute<{ created: boolean; copied: boolean }>(sql`
+    with created as (
+      insert into sessions(id) values (${key}) on conflict do nothing returning id
+    ), queue as (
+      insert into waiting_list(session_id,patient_id,center_id,specialty_code,priority,entered)
+      select created.id,patient_id,center_id,specialty_code,priority,entered
+      from created cross join waiting_list where session_id=${templateId} order by position
+    ), schedule as (
+      insert into appointments(session_id,id,patient_id,professional_id,specialty_code,consultation_type,
+        center_id,box,starts_at,duration_minutes,status)
+      select created.id,a.id,patient_id,professional_id,specialty_code,consultation_type,
+        center_id,box,starts_at,duration_minutes,status from created cross join appointments a
+      where session_id=${templateId} order by position returning 1
+    ) select exists(select from created) as created, exists(select from schedule) as copied`)
+  ).rows
+  if (!result.created) return false
+  if (!result.copied) throw new Error('Missing demo template.')
   return true
 }
 
@@ -30,9 +36,18 @@ export async function lockSession(tx: Transaction, key: string) {
   return session
 }
 
-export async function readClock(tx: Transaction, key: string, setting: boolean, includePending: boolean) {
+export async function readActionContext(
+  tx: Transaction,
+  key: string,
+  options: { id?: string; setting: boolean; includePending: boolean },
+) {
+  const { id, setting, includePending } = options
+  const detail = id
+    ? sql`(select row_to_json(target) from (${contextQuery(key, sql`a.id=${id}`, true)}) target)`
+    : sql`null`
   const [row] = (
     await tx.execute<{
+      detail: Context | null
       at: string | null
       started: string
       day: string
@@ -40,19 +55,19 @@ export async function readClock(tx: Transaction, key: string, setting: boolean, 
       latest: string | null
       pending: number | null
     }>(sql`
-    select to_char(c.at,'YYYY-MM-DD HH24:MI') as at,c.started_at_ms as started,c.day::text,
+    select ${detail} as detail,to_char(c.at,'YYYY-MM-DD HH24:MI') as at,c.started_at_ms as started,c.day::text,
     case when c.at is not null or ${includePending} then (${nextDeadline}) end as deadline,
     case when ${includePending} then (select count(*)::int from recoveries where session_id=s.id and status='open') end as pending,
     ${setting ? sql`(select to_char(max(at),'YYYY-MM-DD HH24:MI') from appointment_events where session_id=${key})` : sql`null`} as latest
     from sessions s left join simulation_clocks c on c.session_id=s.id where s.id=${key}`)
   ).rows
   const clock: Clock | undefined = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
-  return { clock, pending: row.pending, deadline: row.deadline, latest: row.latest ?? undefined }
+  return { detail: row.detail, clock, pending: row.pending, deadline: row.deadline, latest: row.latest ?? undefined }
 }
 
 const time = (at: SQL, seconds: SQL) =>
   sql`to_char(${at},case when ${seconds} then 'YYYY-MM-DD HH24:MI:SS' else 'YYYY-MM-DD HH24:MI' end)`
-type Context = {
+export type Context = {
   appointment: Appointment
   recovery: Recovery | null
   latest: AgendaState['events'][number] | null
@@ -62,7 +77,7 @@ const offerFields = sql`json_build_object('paciente_id',o.patient_id,'priority',
   'at',${time(sql`o.at`, sql`o.with_seconds`)},'actor',o.actor,'reply',o.reply)`
 
 // Solo la acción manual necesita consultar el último evento y la aceptación del reemplazo.
-async function readContexts(tx: Transaction, key: string, filter: SQL, manual = false) {
+function contextQuery(key: string, filter: SQL, manual = false) {
   const history = manual
     ? sql`
     (select json_build_object('appointment',e.appointment_id,'at',${time(sql`e.at`, sql`e.with_seconds`)},
@@ -76,8 +91,7 @@ async function readContexts(tx: Transaction, key: string, filter: SQL, manual = 
       where r.session_id=a.session_id and r.appointment_id=left(a.id,-2) and o.reply='accepted'
       order by o.id desc limit 1) end as parent`
     : sql`null as latest,null as parent`
-  return (
-    await tx.execute<Context>(sql`select ${history},
+  return sql`select ${history},
     json_build_object('cita_id',a.id,'fecha_hora',to_char(a.starts_at,'YYYY-MM-DD HH24:MI'),
       'duracion_min',a.duration_minutes,'profesional_id',a.professional_id,'box',a.box,
       'especialidad',s.name,'especialidad_codigo',a.specialty_code,'tipo_consulta_codigo',a.consultation_type,
@@ -87,8 +101,11 @@ async function readContexts(tx: Transaction, key: string, filter: SQL, manual = 
     from appointments a join patients p on p.id=a.patient_id join specialties s on s.code=a.specialty_code
     left join recoveries r on r.session_id=a.session_id and r.appointment_id=a.id
     left join offers o on o.session_id=a.session_id and o.appointment_id=a.id and o.reply='pending'
-    where a.session_id=${key} and (${filter}) order by a.position`)
-  ).rows
+    where a.session_id=${key} and (${filter}) order by a.position`
+}
+
+async function readContexts(tx: Transaction, key: string, filter: SQL, manual = false) {
+  return (await tx.execute<Context>(contextQuery(key, filter, manual))).rows
 }
 
 export async function appointmentContext(tx: Transaction, key: string, id: string) {
@@ -129,8 +146,16 @@ export async function previousOffer(tx: Transaction, key: string, id: string, pa
 }
 
 export async function availability(tx: Transaction, key: string, row: Appointment, patient?: string) {
+  const otherOffers = patient
+    ? sql`exists(select 1 from offers where session_id=${key}
+    and patient_id=${patient} and appointment_id<>${row.cita_id} and reply='pending')`
+    : sql`false`
   const [result] = (
-    await tx.execute<{ occupied: boolean; eligible: WaitingEntry | null }>(sql`select
+    await tx.execute<{
+      occupied: boolean
+      eligible: WaitingEntry | null
+      otherOffers: boolean
+    }>(sql`select ${otherOffers} as "otherOffers",
     exists(select 1 from appointments a where a.session_id=${key} and a.id<>${row.cita_id}
       and a.center_id=${row.centro_id} and a.box=${row.box} and a.status not in ('cancelada','no_asistio')
       and ${overlaps(row)}) as occupied,

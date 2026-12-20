@@ -195,15 +195,62 @@ test('R2/R5: display the confirmed offer without blocking on secondary reads', a
   expect(blocking).toEqual([])
   refresh()
   await page.keyboard.press('Escape')
-  const slots = await hold('**/api/v1/slots?*')
+  const slotReads: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/v1/slots') slotReads.push(request.url())
+  })
   await page.locator('#slots-tab').click()
-  await expect(page.locator('#slot-rows[aria-busy=true] .loading-row')).toHaveCount(1)
-  await expect(page.locator('#slots-pages-caption')).toHaveText('Cargando…')
-  slots()
+  await expect(page.locator('#slot-rows')).toContainText('PAC-022')
   await page.locator('[data-slot="CIT-0068"]').click()
+  expect(slotReads).toEqual([])
   const reply = await hold('**/api/v1/offers/*/response?*')
   await page.locator('[data-reply=rejected]').click()
   await expect(page.locator('#offer-dialog')).toContainText('Registrando respuesta…')
   reply()
   await expect(page.locator('#offers')).toContainText('PAC-014')
+})
+
+test('R1: reuse the history requested on intent without fetching the visible appointment again', async ({ page }) => {
+  await page.goto('/')
+  await setClock(page, '08:55')
+  await page.locator('[data-group="confirmed"]').click()
+  await page.locator('#patient-search').fill('PAC-200')
+  const button = page.locator('#rows:not([inert]) [data-appointment="CIT-0068"]')
+  await expect(button).toBeVisible()
+  const requests: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.includes('/appointments/CIT-0068')) requests.push(path)
+  })
+  const loaded = page.waitForResponse(response => response.url().includes('/appointments/CIT-0068/events'))
+  await button.focus()
+  await loaded
+  await button.press('Enter')
+  await expect(page.locator('[data-status=cancelada]')).toBeEnabled()
+  expect(requests).toEqual(['/api/v1/appointments/CIT-0068/events'])
+})
+
+test('R2/R5: query the full slot page once a second offer is pending', async ({ page }) => {
+  await page.goto('/')
+  await setClock(page, '08:55')
+  for (const [patient, id, candidate] of [
+    ['PAC-200', 'CIT-0068', 'PAC-022'],
+    ['PAC-161', 'CIT-0070', 'PAC-013'],
+  ]) {
+    await openAppointment(page, patient, id)
+    await page.locator('[data-status=cancelada]').click()
+    await expect(page.locator('#offers')).toContainText(candidate)
+    await page.keyboard.press('Escape')
+  }
+  const gate = Promise.withResolvers<void>()
+  await page.route('**/api/v1/slots?*', async route => {
+    await gate.promise
+    await route.continue()
+  })
+  await page.locator('#slots-tab').click()
+  await expect(page.locator('#slot-rows[aria-busy=true] .loading-row')).toHaveCount(2)
+  await expect(page.locator('#slots-pages-caption')).toHaveText('Cargando…')
+  gate.resolve()
+  await expect(page.locator('[data-slot]')).toHaveCount(2)
+  await expect(page.locator('#slot-rows')).toContainText('PAC-013')
 })

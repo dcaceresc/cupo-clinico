@@ -55,7 +55,8 @@ export async function measureWrites(db: Database, counts: () => { statements: nu
         const queries = Math.max(...list.map(r => r.queries))
         const returned = Math.max(...list.map(r => r.rows))
         assert.ok(queries * 2 <= baseline[action], action)
-        assert.ok(returned <= (action === 'confirmada' ? 3 : 4), action)
+        assert.ok(queries <= (action === 'confirmada' ? 5 : 6), action)
+        assert.ok(returned <= (action === 'confirmada' ? 2 : 3), action)
         console.log(
           JSON.stringify({
             size,

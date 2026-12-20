@@ -16,7 +16,7 @@ Cada escenario de lectura de `pnpm benchmark:db` hace una ejecución de calentam
 
 ## Escrituras en PostgreSQL
 
-En una sesión con 5.000 pacientes en espera, **confirmar una cita pasó de transferir 5.155 filas a transferir 3**. La primera contiene la versión bloqueada, la segunda los datos del reloj y la tercera la cita con sus antecedentes. La consulta de confirmación no accede a la lista de espera. Para seleccionar al siguiente candidato se pide una sola fila elegible por cupo.
+En una sesión con 5.000 pacientes en espera, **confirmar una cita pasó de transferir 5.155 filas a transferir 2**. La primera contiene la versión bloqueada y la segunda reúne el reloj y la cita con sus antecedentes. La consulta de confirmación no accede a la lista de espera. Para seleccionar al siguiente candidato se pide una sola fila elegible por cupo.
 
 ### Cómo reproducir la comparación
 
@@ -28,20 +28,22 @@ La flecha separa la línea base del resultado nuevo. Las sentencias incluyen el 
 
 | Espera | Acción | Sentencias | Filas | Mediana (ms) | P95 (ms) |
 | ---: | --- | ---: | ---: | ---: | ---: |
-| 40 | Confirmar | 14 → 6 | 195 → 3 | 5,37 → 2,22 | 12,16 → 4,47 |
-| 40 | Cancelar | 16 → 7 | 196 → 4 | 6,32 → 3,59 | 12,36 → 6,18 |
-| 40 | Rechazar | 15 → 7 | 200 → 4 | 5,96 → 3,40 | 9,91 → 6,98 |
-| 40 | Aceptar | 17 → 8 | 203 → 4 | 5,98 → 4,11 | 11,29 → 7,34 |
-| 5.000 | Confirmar | 14 → 6 | 5.155 → 3 | 24,59 → 2,85 | 32,62 → 4,10 |
-| 5.000 | Cancelar | 16 → 7 | 5.156 → 4 | 31,06 → 4,41 | 37,47 → 6,22 |
-| 5.000 | Rechazar | 15 → 7 | 5.160 → 4 | 28,91 → 4,56 | 35,09 → 6,83 |
-| 5.000 | Aceptar | 17 → 8 | 5.163 → 4 | 30,65 → 5,68 | 41,36 → 8,39 |
-| 50.000 | Confirmar | 14 → 6 | 50.155 → 3 | 212,61 → 3,10 | 258,08 → 5,07 |
-| 50.000 | Cancelar | 16 → 7 | 50.156 → 4 | 254,33 → 4,61 | 338,24 → 6,86 |
-| 50.000 | Rechazar | 15 → 7 | 50.160 → 4 | 263,74 → 4,64 | 323,78 → 6,60 |
-| 50.000 | Aceptar | 17 → 8 | 50.163 → 4 | 254,41 → 6,20 | 309,22 → 8,42 |
+| 40 | Confirmar | 14 → 5 | 195 → 2 | 5,37 → 3,06 | 12,16 → 5,48 |
+| 40 | Cancelar | 16 → 6 | 196 → 3 | 6,32 → 4,75 | 12,36 → 6,89 |
+| 40 | Rechazar | 15 → 6 | 200 → 3 | 5,96 → 4,17 | 9,91 → 7,31 |
+| 40 | Aceptar | 17 → 6 | 203 → 3 | 5,98 → 4,08 | 11,29 → 6,90 |
+| 5.000 | Confirmar | 14 → 5 | 5.155 → 2 | 24,59 → 2,14 | 32,62 → 2,77 |
+| 5.000 | Cancelar | 16 → 6 | 5.156 → 3 | 31,06 → 3,53 | 37,47 → 4,47 |
+| 5.000 | Rechazar | 15 → 6 | 5.160 → 3 | 28,91 → 3,52 | 35,09 → 5,11 |
+| 5.000 | Aceptar | 17 → 6 | 5.163 → 3 | 30,65 → 3,29 | 41,36 → 4,42 |
+| 50.000 | Confirmar | 14 → 5 | 50.155 → 2 | 212,61 → 1,98 | 258,08 → 3,67 |
+| 50.000 | Cancelar | 16 → 6 | 50.156 → 3 | 254,33 → 3,43 | 338,24 → 5,45 |
+| 50.000 | Rechazar | 15 → 6 | 50.160 → 3 | 263,74 → 3,41 | 323,78 → 4,97 |
+| 50.000 | Aceptar | 17 → 6 | 50.163 → 3 | 254,41 → 2,94 | 309,22 → 4,62 |
 
-El benchmark exige al menos un 50 % menos de sentencias por operación y un máximo de 3 filas al confirmar o 4 en las demás acciones de este recorrido. También informa la mediana de la variación de memoria de JavaScript en bytes (`heapDelta`). Con 50.000 entradas, la variación al confirmar pasó de 32.708.488 a 134.752 bytes. La recolección de basura puede producir valores negativos, por lo que esta diferencia no mide el máximo de memoria ni se usa como requisito de aprobación.
+Frente a la versión intermedia `b2e26e8`, confirmar pasó de 6 a 5 sentencias, cancelar y rechazar de 7 a 6 y aceptar de 8 a 6.
+
+El benchmark exige al menos un 50 % menos de sentencias por operación y un máximo de 2 filas al confirmar o 3 en las demás acciones de este recorrido. También informa la mediana de la variación de memoria de JavaScript en bytes (`heapDelta`). Con 50.000 entradas, la variación al confirmar pasó de 32.708.488 a 128.184 bytes. La recolección de basura puede producir valores negativos, por lo que esta diferencia no mide el máximo de memoria ni se usa como requisito de aprobación.
 
 Con 50.000 pacientes, `EXPLAIN (ANALYZE, BUFFERS)` mostró un recorrido del índice `waiting_candidates_idx` para encontrar al siguiente candidato y de `appointments_patient_idx` para excluir solapamientos. Se conservaron los índices existentes.
 
@@ -56,9 +58,11 @@ Se midieron cuatro lecturas por recurso sobre la plantilla de una rama de prueba
 | Ofertas | 4 | 1 | 241–291 ms | 65–73 ms |
 | Cupos | 4 | 1 | 228–301 ms | 67–68 ms |
 
-En una prueba de lectura con `pnpm dev:neon` y Chromium, la ficha de CIT-0068 apareció en 32 ms desde el clic. El historial terminó de cargar a los 214 ms. La segunda apertura usó solo la caché. Estos valores dependen de la red y del estado del servidor. En desarrollo con Neon, las conexiones inactivas del proceso se conservan hasta 60 segundos para facilitar su reutilización durante la revisión de la ficha.
+Antes de añadir la precarga, en una prueba de lectura con `pnpm dev:neon` y Chromium, la ficha de CIT-0068 apareció en 32 ms desde el clic. El historial terminó de cargar a los 214 ms. La segunda apertura usó solo la caché. Estos valores dependen de la red y del estado del servidor. En desarrollo con Neon, las conexiones inactivas del proceso se conservan hasta 60 segundos para facilitar su reutilización durante la revisión de la ficha.
 
-La cancelación se validó en PostgreSQL local con Playwright. La prueba mantiene bloqueada la recarga de la agenda y comprueba que ya se puede ver la oferta confirmada y el contador sin esperar nuevas peticiones al reloj, la ficha ni las ofertas. La escritura todavía requiere una transacción. No se midieron escrituras remotas.
+Al mantener el puntero o el foco en el botón durante 100 ms, se solicita la primera página del historial. En otra prueba con la misma cita y 350 ms de espera sobre el botón antes del clic, la ficha apareció a los 37 ms y el historial a los 40 ms desde el clic. Tanto la apertura como la reapertura aprovecharon la precarga sin nuevas solicitudes. Un clic inmediato puede tener que esperar el historial.
+
+La cancelación se validó en PostgreSQL local con Playwright. La prueba mantiene bloqueada la recarga de la agenda y comprueba que ya se puede ver la oferta confirmada y el contador sin esperar nuevas peticiones al reloj, la ficha ni las ofertas. Con un solo cupo pendiente se reutiliza la oferta al abrir la pestaña de cupos. Con varios se solicita la página ordenada al servidor. La escritura todavía requiere una transacción. No se midieron escrituras remotas.
 
 ## Latencia de red
 

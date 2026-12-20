@@ -33,7 +33,7 @@ export interface Resources {
   appointment: AgendaRow
   events: Page<AgendaState['events'][number]>
   waiting: Page<WaitingEntry>
-  slots: Page<AgendaView['slots'][number] & Pick<Offer, 'priority' | 'paciente_id'>>
+  slots: Page<AgendaView['slots'][number] & Pick<AgendaRow, 'centro_id'> & Pick<Offer, 'priority' | 'paciente_id'>>
   offers: Page<Offer & { cita_id: string; id: string }>
   metrics: Record<'released' | 'assigned' | 'late' | 'exhausted' | 'previous' | 'missed', number>
   reminders: Page<AgendaView['report']['reminders'][number]>

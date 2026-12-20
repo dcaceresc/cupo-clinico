@@ -440,7 +440,7 @@ test('R1: bound ordinary writes and reject stale versions before reading appoint
   const confirm = { action: 'transition', id: target, status: 'confirmada', version: 0 } as const
   const result = await service.mutate(key, confirm)
   assert.ok(typeof result !== 'string' && result.version === 1)
-  assert.ok(queries.length <= 7)
+  assert.ok(queries.length <= 5)
   assert.doesNotMatch(queries.join(' '), /waiting_list|insert into simulation_clocks/i)
   queries.length = 0
   assert.equal(await service.mutate(key, confirm), 'conflict')
@@ -617,4 +617,20 @@ test('R2/R5: fetch each dialog resource in one statement and match the cancellat
   }
   const missing = await postgresResource(traced, key, query('events', '', 'unknown'), 0)
   assert.ok(missing && missing !== 'expired' && missing.data === 'missingAppointment')
+})
+
+test('R1: discard the initial appointment when an automatic closure precedes arrival', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  let now = 0
+  const service = await postgresService(db, () => now)
+  await service.mutate(key, { action: 'clock', at: '2026-12-17 10:29', version: 0 }, true)
+  now = 60000
+  assert.equal(await service.mutate(key, { action: 'transition', id, status: 'llego', version: 1 }), 'rejected')
+  const record = await readSession(db, key)
+  assert.equal(record?.version, 2)
+  assert.equal(record?.state.agenda.find(item => item.cita_id === id)?.estado, 'no_asistio')
+  assert.equal(record?.state.events.filter(event => event.appointment === id).length, 1)
 })

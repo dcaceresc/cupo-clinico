@@ -201,7 +201,9 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
               <tbody id="rows" inert={loading} aria-busy={loading || undefined}>
                 {loading && skeleton
                   ? Array.from({ length: pageSize }, (_, i) => <AgendaSkeleton key={i} />)
-                  : view && <AppointmentRows rows={view.items} onDetail={openDetail} />}
+                  : view && (
+                      <AppointmentRows rows={view.items} onDetail={openDetail} onIntent={controller.prefetchHistory} />
+                    )}
               </tbody>
             </table>
           </div>
