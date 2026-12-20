@@ -37,16 +37,10 @@ function schedule(key: string, q: ResourceQuery) {
 }
 
 // Los parámetros del usuario se enlazan como valores. Solo se interpolan fragmentos SQL internos.
-async function page(tx: Transaction, q: ResourceQuery, fields: SQL, source: SQL, order: SQL, total?: number) {
-  const count = total ?? Number((await tx.execute(sql`select count(*) as total ${source}`)).rows[0].total)
-  const info = pagination(count, q)
-  const items = count
-    ? (
-        await tx.execute(sql`select ${fields} ${source} order by ${order}
-    limit ${info.limit} offset ${(info.page - 1) * info.limit}`)
-      ).rows
-    : []
-  return { items, pagination: info }
+async function page(tx: Transaction | Database, q: ResourceQuery, fields: SQL, source: SQL, order: SQL) {
+  const query = pageQuery(q, fields, source, order)
+  const [row] = (await tx.execute<{ result: PageResult }>(sql`select ${query} as result`)).rows
+  return pageResult(row.result, q)
 }
 
 const groups = {
@@ -66,46 +60,63 @@ const appointmentFields = sql`a.id as cita_id, ${dateTime(sql`a.starts_at`)} as 
   a.status as estado, a.center_id as centro_id,
   exists (select 1 from (${attendance}) h where h.patient_id = a.patient_id and h.absences >= 2) as risk`
 
-async function agendaPage(tx: Transaction, key: string, q: ResourceQuery) {
-  const source = schedule(key, q)
-  const [counts] = (
-    await tx.execute<Record<keyof typeof groups, number>>(sql`select
-    count(*) filter (where ${groups.scheduled})::int as scheduled,
-    count(*) filter (where ${groups.confirmed})::int as confirmed,
-    count(*) filter (where ${groups.history})::int as history ${source}`)
-  ).rows
-  const order = q.group === 'history' ? sql`a.starts_at desc, a.id desc` : sql`a.starts_at, a.id`
-  const result = await page(tx, q, appointmentFields, sql`${source} and ${groups[q.group]}`, order, counts[q.group])
-  return { items: result.items, pagination: { ...result.pagination, counts } }
+type PageResult = {
+  items: Record<string, unknown>[]
+  total: number
+  counts: Record<keyof typeof groups, number> | null
 }
 
-async function waitingPage(tx: Transaction, key: string, q: ResourceQuery) {
-  let eligible = sql.empty()
-  if (q.resource === 'candidates') {
-    const [slot] = (
-      await tx.execute<{ center_id: string; specialty_code: string; starts_at: string; duration_minutes: number }>(
-        sql`select a.center_id, a.specialty_code, a.starts_at::text, a.duration_minutes
-        from appointments a join recoveries r on r.session_id = a.session_id and r.appointment_id = a.id
-        where a.session_id = ${key} and a.id = ${q.id} and r.status = 'open'`,
+// El límite se aplica antes de generar el JSON. Ajustar una página fuera de rango
+// al último bloque disponible, incluso si cambió el total durante la navegación.
+function pageQuery(q: ResourceQuery, fields: SQL, source: SQL, order: SQL, totals?: SQL) {
+  const count = totals ?? sql`select count(*)::int as total, null::json as counts ${source}`
+  return sql`(with totals as (${count})
+    select json_build_object('total', total, 'counts', counts, 'items', coalesce((
+      select json_agg(item) from (
+        select ${fields} ${source} order by ${order}
+        limit ${q.limit} offset (select least(${q.page - 1}::bigint, greatest(total - 1, 0) / ${q.limit}::int) * ${q.limit} from totals)
+      ) item
+    ), '[]'::json)) from totals)`
+}
+
+function pageProjection(key: string, q: ResourceQuery) {
+  switch (q.resource) {
+    case 'appointments': {
+      const source = schedule(key, q)
+      const totals = sql`select ${sql.identifier(q.group)} as total, row_to_json(summary) as counts from (
+        select count(*) filter (where ${groups.scheduled})::int as scheduled,
+        count(*) filter (where ${groups.confirmed})::int as confirmed,
+        count(*) filter (where ${groups.history})::int as history ${source}
+      ) summary`
+      const order = q.group === 'history' ? sql`a.starts_at desc, a.id desc` : sql`a.starts_at, a.id`
+      return pageQuery(q, appointmentFields, sql`${source} and ${groups[q.group]}`, order, totals)
+    }
+    case 'waiting':
+      return waitingQuery(key, q)
+    case 'centers':
+      return pageQuery(
+        q,
+        sql`id as centro_id, name as nombre, deis_code as codigo_deis,
+        region_code as region_codigo, commune_code as comuna_codigo`,
+        sql`from centers`,
+        sql`id`,
       )
-    ).rows
-    if (!slot) return 'missingSlot' as const
-    // R3 y R6. Excluir ofertas previas del cupo y cualquier cita solapada del paciente.
-    const overlap = sql`a.starts_at < ${slot.starts_at}::timestamp + make_interval(mins => ${slot.duration_minutes})
-      and a.starts_at + make_interval(mins => a.duration_minutes) > ${slot.starts_at}::timestamp`
-    eligible = sql`and w.center_id = ${slot.center_id} and w.specialty_code = ${slot.specialty_code}
-      and not exists (select 1 from offers o where o.session_id = w.session_id
-        and o.appointment_id = ${q.id} and o.patient_id = w.patient_id)
-      and not exists (select 1 from appointments a where a.session_id = w.session_id
-        and a.patient_id = w.patient_id and a.status not in ('cancelada', 'no_asistio')
-        and ${overlap})
-      and not exists (select 1 from offers o join appointments a
-        on a.session_id = o.session_id and a.id = o.appointment_id
-        where o.session_id = w.session_id and o.patient_id = w.patient_id and o.reply = 'pending'
-        and ${overlap})`
+    case 'boxes':
+      return pageQuery(
+        q,
+        sql`center_id as centro_id, code as box`,
+        sql`from boxes ${q.center ? sql`where center_id = ${q.center}` : sql.empty()}`,
+        sql`center_id, code`,
+      )
+    case 'professionals':
+      return pageQuery(q, sql`id as profesional_id`, sql`from professionals`, sql`id`)
+    case 'specialties':
+      return pageQuery(q, sql`code as especialidad_codigo, name as especialidad`, sql`from specialties`, sql`code`)
   }
-  return page(
-    tx,
+}
+
+function waitingQuery(key: string, q: ResourceQuery, eligible = sql.empty()) {
+  return pageQuery(
     q,
     sql`w.patient_id as paciente_id, p.identifier_type as tipo_identificador,
     w.center_id as centro_id, s.name as especialidad, w.specialty_code as especialidad_codigo,
@@ -119,10 +130,39 @@ async function waitingPage(tx: Transaction, key: string, q: ResourceQuery) {
   )
 }
 
-async function project(tx: Transaction, key: string, q: ResourceQuery) {
+async function candidatePage(tx: Transaction | Database, key: string, q: ResourceQuery) {
+  const [slot] = (
+    await tx.execute<{ center_id: string; specialty_code: string; starts_at: string; duration_minutes: number }>(
+      sql`select a.center_id, a.specialty_code, a.starts_at::text, a.duration_minutes
+        from appointments a join recoveries r on r.session_id = a.session_id and r.appointment_id = a.id
+        where a.session_id = ${key} and a.id = ${q.id} and r.status = 'open'`,
+    )
+  ).rows
+  if (!slot) return 'missingSlot' as const
+  // R3 y R6. Excluir ofertas previas del cupo y cualquier cita solapada del paciente.
+  const overlap = sql`a.starts_at < ${slot.starts_at}::timestamp + make_interval(mins => ${slot.duration_minutes})
+      and a.starts_at + make_interval(mins => a.duration_minutes) > ${slot.starts_at}::timestamp`
+  const eligible = sql`and w.center_id = ${slot.center_id} and w.specialty_code = ${slot.specialty_code}
+      and not exists (select 1 from offers o where o.session_id = w.session_id
+        and o.appointment_id = ${q.id} and o.patient_id = w.patient_id)
+      and not exists (select 1 from appointments a where a.session_id = w.session_id
+        and a.patient_id = w.patient_id and a.status not in ('cancelada', 'no_asistio')
+        and ${overlap})
+      and not exists (select 1 from offers o join appointments a
+        on a.session_id = o.session_id and a.id = o.appointment_id
+        where o.session_id = w.session_id and o.patient_id = w.patient_id and o.reply = 'pending'
+        and ${overlap})`
+  const [row] = (await tx.execute<{ result: PageResult }>(sql`select ${waitingQuery(key, q, eligible)} as result`)).rows
+  return pageResult(row.result, q)
+}
+
+function pageResult({ items, total, counts }: PageResult, q: ResourceQuery) {
+  const info = pagination(total, q)
+  return { items, pagination: counts ? { ...info, counts } : info }
+}
+
+async function project(tx: Transaction | Database, key: string, q: ResourceQuery) {
   switch (q.resource) {
-    case 'appointments':
-      return agendaPage(tx, key, q)
     case 'appointment':
       return (
         (await tx.execute(sql`select ${appointmentFields} ${schedule(key, q)} and a.id = ${q.id}`)).rows[0] ??
@@ -139,9 +179,8 @@ async function project(tx: Transaction, key: string, q: ResourceQuery) {
         sql`id desc`,
       )
     }
-    case 'waiting':
     case 'candidates':
-      return waitingPage(tx, key, q)
+      return candidatePage(tx, key, q)
     case 'slots':
       return page(
         tx,
@@ -204,44 +243,27 @@ async function project(tx: Transaction, key: string, q: ResourceQuery) {
           ${q.specialty ? sql`and s.name = ${q.specialty}` : sql.empty()}`,
         sql`h.absences desc, a.starts_at, a.position`,
       )
-    case 'centers':
-      return page(
-        tx,
-        q,
-        sql`id as centro_id, name as nombre, deis_code as codigo_deis,
-        region_code as region_codigo, commune_code as comuna_codigo`,
-        sql`from centers`,
-        sql`id`,
-      )
-    case 'boxes':
-      return page(
-        tx,
-        q,
-        sql`center_id as centro_id, code as box`,
-        sql`from boxes ${q.center ? sql`where center_id = ${q.center}` : sql.empty()}`,
-        sql`center_id, code`,
-      )
-    case 'professionals':
-      return page(tx, q, sql`id as profesional_id`, sql`from professionals`, sql`id`)
-    case 'specialties':
-      return page(tx, q, sql`code as especialidad_codigo, name as especialidad`, sql`from specialties`, sql`code`)
+    default:
+      throw new Error('Unexpected resource.')
   }
 }
 
-// Una misma instantánea para el reloj, el total y las filas, incluso ante escrituras simultáneas.
-export function postgresResource(db: Database, workspace: string | null, q: ResourceQuery, now: number) {
+// PostgreSQL mantiene una sola instantánea por sentencia. Reservar la transacción
+// de lectura repetible para los recursos que aún necesitan varias consultas.
+export async function postgresResource(db: Database, workspace: string | null, q: ResourceQuery, now: number) {
   const key = workspace ?? templateId
-  return db.transaction(
-    async tx => {
-      const [row] = (
-        await tx.execute<{
-          pending: number
-          version: number
-          at: string | null
-          started: string
-          day: string
-          deadline: string | null
-        }>(sql`select s.version, ${dateTime(sql`c.at`)} as at, c.started_at_ms as started, c.day::text,
+  const projection = pageProjection(key, q)
+  async function read(executor: Database | Transaction) {
+    const [row] = (
+      await executor.execute<{
+        result: PageResult | null
+        pending: number
+        version: number
+        at: string | null
+        started: string
+        day: string
+        deadline: string | null
+      }>(sql`select ${projection ?? sql`null`} as result, s.version, ${dateTime(sql`c.at`)} as at, c.started_at_ms as started, c.day::text,
       case when ${q.resource === 'clock'} then (select count(*)::int from recoveries
         where session_id = s.id and status = 'open') end as pending,
       case when c.at is not null or ${q.resource === 'clock'} then (
@@ -251,22 +273,20 @@ export function postgresResource(db: Database, workspace: string | null, q: Reso
         where a.session_id = s.id and (a.status in ('agendada', 'confirmada') or r.status = 'open')
       ) end as deadline
       from sessions s left join simulation_clocks c on c.session_id = s.id where s.id = ${key}`)
-      ).rows
-      if (!row) return null
-      const clock = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
-      const simulatedAt = simulatedTime(clock, now)
-      if (clock && (clock.day !== simulatedAt.slice(0, 10) || (row.deadline && row.deadline <= simulatedAt))) {
-        return 'expired' as const
-      }
-      const meta = { version: row.version, serverNow: now }
-      const data =
-        q.resource === 'clock'
-          ? { pendingCount: row.pending, clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }
-          : q.resource === 'session'
-            ? { workspace, ...meta }
-            : await project(tx, key, q)
-      return { data, meta }
-    },
-    { isolationLevel: 'repeatable read', accessMode: 'read only' },
-  )
+    ).rows
+    if (!row) return null
+    const clock = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
+    const simulatedAt = simulatedTime(clock, now)
+    if (clock && (clock.day !== simulatedAt.slice(0, 10) || (row.deadline && row.deadline <= simulatedAt))) {
+      return 'expired' as const
+    }
+    const meta = { version: row.version, serverNow: now }
+    if (q.resource === 'clock')
+      return { data: { pendingCount: row.pending, clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }, meta }
+    if (q.resource === 'session') return { data: { workspace, ...meta }, meta }
+    if (row.result) return { data: pageResult(row.result, q), meta }
+    return { data: await project(executor, key, q), meta }
+  }
+  if (projection || q.resource === 'session' || q.resource === 'clock') return read(db)
+  return db.transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }

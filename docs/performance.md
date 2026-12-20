@@ -6,13 +6,19 @@ Medición del 20 de diciembre de 2026 en Linux x86-64, AMD Ryzen 5 5600X, Node.j
 
 | Operación | Respuestas | Bytes de JSON | Sentencias SQL | Mediana | P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Apertura del 16/12 | 6 | 1.923 | 26 | 5,28 ms | 8,14 ms |
-| Agendadas del 17/12 | 1 | 2.256 | 5 | 3,49 ms | 4,67 ms |
-| Primera página de espera | 1 | 1.640 | 5 | 38,45 ms | 54,41 ms |
+| Apertura del 16/12 | 6 | 1.923 | 6 | 3,04 ms | 5,04 ms |
+| Agendadas del 17/12 | 1 | 2.256 | 1 | 1,75 ms | 1,82 ms |
+| Primera página de espera | 1 | 1.640 | 1 | 27,61 ms | 28,05 ms |
 
 La apertura consulta en paralelo la sesión y el reloj, y después solicita en paralelo las citas y los catálogos de especialidades, profesionales y boxes. El 16/12 solo hay una cita agendada. Su respuesta ocupa **459 bytes**. El 17/12 permite medir una página completa. La espera es la consulta más lenta de las tres. La API devuelve siete filas con el total de 5.000.
 
-Cada escenario de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la serie local tras retirar la API anterior. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
+Cada escenario de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la serie local con una sentencia por recurso. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
+
+## Latencia de red
+
+La API se ejecuta en São Paulo (`gru1`), junto a la región de Neon (`aws-sa-east-1`). Antes del cambio, Vercel ejecutaba la función en Washington (`iad1`). Cada consulta SQL secuencial añadía un viaje entre regiones. Para verificar la ubicación después de desplegar, revisa la región de la función en Vercel y el encabezado `x-vercel-id` de una respuesta de la API.
+
+La apertura pasó de 26 a 6 sentencias SQL. El reloj, la sesión, los catálogos, la agenda y la espera leen sus datos y la versión de sesión en una sola sentencia por petición. Si vence una cita, el servidor sigue procesando el cambio y vuelve a leer los datos. El benchmark comprueba la cantidad de sentencias sin vencimientos pendientes.
 
 ## Criterios del plan
 

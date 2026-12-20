@@ -229,6 +229,10 @@ test('R1/R7: SQL resources match the demo and isolate appointment projections', 
   const state = initialState(data)
   for (const [resource, params] of [
     ['appointments', 'limit=7'],
+    ['appointments', 'limit=7&patient=unknown'],
+    ['appointments', 'limit=7&page=9007199254740991'],
+    ['waiting', 'limit=7&page=999'],
+    ['boxes', 'center=unknown'],
     ['appointments', 'group=history&page=999&patient=pac-0'],
     ['appointments', 'group=confirmed&desde=2026-12-17&hasta=2026-12-17&center=CEN-01&box=B1'],
     ['waiting', 'priority=Alta&center=CEN-01&limit=5'],
