@@ -171,3 +171,27 @@ test('R1: serve the typed agenda through the Vercel entry point', async () => {
   assert.equal(result.appointment.estado, 'confirmada')
   assert.equal(typeof result.appointment.risk, 'boolean')
 })
+
+test('API: keep validation errors and storage failures independent of the transport adapter', async () => {
+  const url = 'http://localhost/api/agenda'
+  const broken = agendaAPI({
+    async read() { throw new Error('Read failed') },
+    async compareAndSet() { throw new Error('Write failed') },
+  })
+  const cases = [
+    ['{}', 'text/plain', 415, 'Usa application/json.'],
+    [' '.repeat(2049), 'application/json', 413, 'Solicitud demasiado grande.'],
+    ['{', 'application/json', 400, 'JSON inválido.'],
+    ['{"action":"unknown","version":0}', 'application/json', 400, 'Acción inválida.'],
+    ['{"action":"clock","at":"2026-12-17 09:00","version":0}', 'application/json', 503, 'No se pudo acceder al almacenamiento de la agenda.'],
+  ] as const
+  for (const [body, type, status, message] of cases) {
+    const response = await broken(new Request(url, { method: 'POST', headers: { 'Content-Type': type }, body }))
+    assert.equal(response.status, status)
+    assert.equal(response.headers.get('Cache-Control'), 'no-store')
+    assert.deepEqual(await response.json(), { message })
+  }
+  const unavailable = await read(new Request(url, { method: 'POST' }))
+  assert.equal(unavailable.status, 503)
+  assert.deepEqual(await unavailable.json(), { message: 'Configura el almacenamiento de la API.' })
+})

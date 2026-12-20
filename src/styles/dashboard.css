@@ -3,6 +3,7 @@
 @source "../pages/index.astro";
 @source "../components";
 @source "../lib/dashboard.ts";
+@source "../lib/dashboard";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @font-face {

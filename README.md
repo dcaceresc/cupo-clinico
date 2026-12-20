@@ -86,6 +86,23 @@ El almacenamiento actual lee la sesión completa. Para crecer, indexaría las so
 - La alerta de riesgo usa la fecha de referencia fija y la ventana inclusiva de 90 días del historial, con un mínimo de dos inasistencias.
 - El paquete asigna todas las citas de la agenda a CEN-01. Se preservan los códigos de la Norma Técnica N°231 presentes en los datos. El panel diferencia las cancelaciones ya incluidas en los archivos porque no traen una hora de cancelación.
 
+### Recorrido de una operación de agenda
+
+La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o ejecutar la demo autónoma. Los informes de jefatura, la paginación visual y el almacenamiento de la sesión del navegador están en `src/lib/dashboard/`.
+
+| Módulo | Responsabilidad |
+| --- | --- |
+| `server/agenda-api.ts` | Conectar el controlador, la fuente de tiempo, el generador de identificadores y el almacenamiento del entorno. |
+| `server/agenda-http.ts` | Validar las solicitudes a `/api/agenda` y traducir los resultados a respuestas HTTP. |
+| `server/services/agenda-service.ts` | Coordinar la lectura de la sesión, el control de versión, los vencimientos y el guardado. |
+| `server/repositories/agenda-repository.ts` | Adaptar el registro de sesión al almacenamiento de archivos o Redis y comprobar la revisión al guardar. |
+| `src/lib/agenda.ts` y `src/lib/simulation-time.ts` | Aplicar R1–R7 y calcular los límites temporales con el instante recibido. |
+| `src/lib/agenda-query.ts` | Preparar el índice, los filtros, la paginación y los datos del informe. |
+
+Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
+
+Para probar el servicio sin HTTP, archivos ni Redis, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
+
 ## Identidad visual
 
 La agenda es la vista inicial de Secretaría. La navegación horizontal permite pasar a la lista de espera y deja más espacio para comparar las columnas de la agenda. En pantallas pequeñas, la cabecera se organiza en varias filas y la barra se desplaza horizontalmente. El selector de perfil abre el panel de Jefatura sin reiniciar la sesión. El pie identifica los datos ficticios y ofrece acceso a la documentación de la API cuando se usa el servidor.

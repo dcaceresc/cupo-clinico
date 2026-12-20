@@ -1,22 +1,17 @@
-import type { AgendaAction, DemoData, NextStatus, Reply, Status } from './agenda-types.ts'
-import type { AgendaResponse, AgendaResult, AgendaView, Group } from './agenda-query.ts'
+import type { AgendaAction, NextStatus, Reply, Status } from './agenda-types.ts'
+import type { AgendaResponse, AgendaView, Group } from './agenda-query.ts'
 import Swal from 'sweetalert2'
-import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.ts'
-import { offlineSession } from './offline-session.ts'
-import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.ts'
+import { normalizePatientCode } from './agenda-query.ts'
+import { createAgendaClient, offlineKey } from './dashboard/agenda-client.ts'
+import { automaticCloseTime, earliestAction, manualAbsenceStart, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.ts'
+import { restoreWorkspace, saveWorkspace } from './dashboard/workspace.ts'
+import type { ReportName } from './dashboard/reports.ts'
+import { renderReport, resetReportPage } from './dashboard/reports.ts'
+import { $, asDate, asDateTime, clearFields, esc, pageSize, renderPagination } from './dashboard/elements.ts'
 
 type ViewName = 'agenda' | 'waiting' | 'report'
-type ReportName = 'history' | 'reminders'
 type FilterName = 'agenda' | 'waiting' | ReportName
 type Control = HTMLInputElement | HTMLSelectElement | HTMLButtonElement
-
-function $(id: string): HTMLElement
-function $<T extends HTMLElement>(id: string, type: new () => T): T
-function $(id: string, type = HTMLElement) {
-  const element = document.getElementById(id)
-  if (!(element instanceof type)) throw new Error(`Missing or invalid element: ${id}`)
-  return element
-}
 
 function buttonTemplate(action: string) {
   const button = $('btn-' + action, HTMLTemplateElement).content.firstElementChild
@@ -53,30 +48,17 @@ themeToggle.addEventListener('click', () => {
 
 const offline = location.protocol === 'file:'
 $('api-docs-link').hidden = offline
-const storageKey = offline ? 'cupo-clinico-offline-v2' : 'cupo-clinico-workspace-v2'
-const replies = { pending: 'Pendiente', accepted: 'Aceptó', rejected: 'Rechazó', unanswered: 'No contestó', unavailable: 'Descartada' }
-let workspace: string | undefined
+const client = createAgendaClient(offline ? JSON.parse($('offline-data').textContent) : undefined)
+let workspace = offline ? undefined : restoreWorkspace()
 let version = 0
 let busy = false
 let loading: Promise<void> = Promise.resolve()
 
-function createLocalSession() {
-  const data: DemoData = JSON.parse($('offline-data').textContent)
-  return { ...offlineSession(data, storageKey, availableStorage(), navigator.locks), snapshot: agendaReader(data) }
-}
-
 let view: AgendaView
 let requestId = 0
-const pageSize = 7
 const icon = (name: string) => $('icon-' + name).innerHTML
-const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (character) => ({
-  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-})[character]!)
 const pill = (status: Status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
-const asDate = (date: string) => date.slice(0, 10).split('-').reverse().join('/')
-const asDateTime = (date: string) => `${asDate(date)} ${date.slice(11, 16)}`
-const localSession = offline ? createLocalSession() : null
-let state = localSession?.initial ?? restore()
+let state = client.initial
 let serverOrigin = 0
 // El contador solo extrapola la hora recibida. Las acciones se resuelven en el servidor.
 const clockNow = () => offline ? Date.now() : serverOrigin + performance.now()
@@ -114,35 +96,6 @@ let page = 0
 let waitingPage = 0
 let focusedAppointment: AgendaView['state']['agenda'][number] | undefined
 
-function availableStorage() {
-  try {
-    return localStorage
-  } catch {
-    return null
-  }
-}
-
-function restore() {
-  try {
-    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
-    if (typeof saved === 'string') workspace = saved
-  } catch {
-    // Sin almacenamiento la sesión permanece en memoria.
-  }
-  return initialState({ agenda: [], lista_espera: [] })
-}
-
-function saveWorkspace() {
-  try {
-    if (workspace) {
-      localStorage.setItem(storageKey, JSON.stringify(workspace))
-      rememberWorkspace(workspace)
-    } else localStorage.removeItem(storageKey)
-  } catch {
-    // La sesión permanece en memoria mientras la página siga abierta.
-  }
-}
-
 function announce(message: string) {
   $('announcement').textContent = message
 }
@@ -150,23 +103,6 @@ function announce(message: string) {
 function change(message: string) {
   render()
   announce(message)
-}
-
-const archiveKey = 'cupo-clinico-archives-v2'
-function archives(): Record<string, string> {
-  try {
-    return JSON.parse(localStorage.getItem(archiveKey) ?? 'null') || {}
-  } catch {
-    return {}
-  }
-}
-
-function rememberWorkspace(id: string) {
-  const saved = archives()
-  if (!saved[id]) {
-    saved[id] = new Date().toLocaleString('es-CL')
-    localStorage.setItem(archiveKey, JSON.stringify(saved))
-  }
 }
 
 function feedback(message = '') {
@@ -178,7 +114,6 @@ function receive(payload: AgendaView | AgendaResponse) {
   view = payload
   if ('serverNow' in payload) {
     serverOrigin = payload.serverNow - performance.now()
-    state = payload.state
     version = payload.version
     workspace = payload.workspace
   }
@@ -203,24 +138,18 @@ async function sync(): Promise<void> {
     const detailId = $('appointment-detail', HTMLDialogElement).open ? focusedAppointment?.cita_id : undefined
     const query = params()
     const followDay = !view || selectedDay === state.clock?.day
-    if (localSession) {
-      const result = await localSession.run()
-      if (id !== requestId) return
-      state = result.state
-      receive(localSession.snapshot(state)(parseQuery(query)!, detailId))
-    } else {
-      if (detailId) query.set('appointment', detailId)
-      const response = await fetch('/api/agenda?' + query)
-      const payload: AgendaResult = await response.json()
-      if (id !== requestId) return
-      if (response.status === 404 && workspace) {
+    const result = await client.request(query, { appointment: detailId })
+    if (id !== requestId) return
+    if ('message' in result) {
+      if (result.missing && workspace) {
         workspace = undefined
         saveWorkspace()
         return sync()
       }
-      if ('message' in payload) throw new Error(payload.message)
-      receive(payload)
+      throw new Error(result.message)
     }
+    state = result.state
+    receive(result.view)
     // Al volver de una pestaña suspendida puede haber cambiado el día de la simulación.
     if (followDay && selectedDay !== simulatedDay()) {
       setDay()
@@ -258,32 +187,18 @@ async function perform(input: AgendaAction, trigger: HTMLElement, fresh = false)
     await loading
     const day = input.action === 'clock' ? input.at.slice(0, 10) : undefined
     const query = params(day)
-    if (localSession) {
-      const result = await localSession.run(input, fresh)
-      if (!result.accepted) {
-        await sync()
-        if (result.conflict) feedback('La agenda cambió en otra pestaña. Revisa el estado actualizado.')
-        return false
-      }
-      requestId++
-      state = result.state
-      receive(localSession.snapshot(state)(parseQuery(query)!, input.id))
-      return true
+    const result = await client.request(query, { input, version, fresh })
+    if ('message' in result) {
+      if (result.refresh) await sync()
+      if (result.message) feedback(result.message)
+      return false
     }
-    if (fresh) query.delete('workspace')
-    const response = await fetch('/api/agenda?' + query, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, version: fresh ? 0 : version }),
-    })
-    const payload: AgendaResult = await response.json()
-    if (response.status === 409 || response.status === 422) await sync()
-    if ('message' in payload) throw new Error(payload.message)
-    const filtersChanged = !fresh && query.toString() !== params(day).toString()
+    const filtersChanged = !offline && !fresh && query.toString() !== params(day).toString()
     requestId++
-    const newSession = workspace !== payload.workspace
-    receive(payload)
-    if (newSession) saveWorkspace()
+    const previousWorkspace = workspace
+    state = result.state
+    receive(result.view)
+    if (previousWorkspace !== workspace) saveWorkspace(workspace)
     if (filtersChanged) await sync()
     return true
   } catch (error) {
@@ -296,13 +211,6 @@ async function perform(input: AgendaAction, trigger: HTMLElement, fresh = false)
     $('profile', HTMLSelectElement).disabled = false
     displayTime()
   }
-}
-
-function renderPagination(prefix: string, index: number, total: number, empty: string) {
-  const first = index * pageSize
-  $(prefix + 'pages-caption').textContent = total ? `${first + 1}–${Math.min(first + pageSize, total)} de ${total}` : empty
-  $(prefix + 'prev', HTMLButtonElement).disabled = first === 0
-  $(prefix + 'next', HTMLButtonElement).disabled = first + pageSize >= total
 }
 
 function renderAgenda() {
@@ -406,118 +314,11 @@ function showOutcome(message: string, success = false) {
   noticeTimer = window.setTimeout(() => { notice.hidden = true }, 5000)
 }
 
-const reportTabs = Array.from($('report-view').querySelectorAll<HTMLButtonElement>('[role="tab"]'))
-
-function selectReportTab(selected: HTMLButtonElement) {
-  for (const tab of reportTabs) {
-    const active = tab === selected
-    tab.setAttribute('aria-selected', String(active))
-    tab.tabIndex = active ? 0 : -1
-    $(tab.getAttribute('aria-controls')!).hidden = !active
-  }
-  selected.focus()
-}
-
-reportTabs.forEach((tab, index) => {
-  tab.addEventListener('click', () => selectReportTab(tab))
-  tab.addEventListener('keydown', event => {
-    const count = reportTabs.length
-    const targets: Record<string, number> = {
-      ArrowRight: (index + 1) % count,
-      ArrowLeft: (index + count - 1) % count,
-      Home: 0,
-      End: count - 1,
-    }
-    const target = targets[event.key]
-    if (target === undefined) return
-    event.preventDefault()
-    selectReportTab(reportTabs[target])
-  })
-})
-
-function renderReport() {
-  const specialty = $('reminders-specialty', HTMLSelectElement)
-  if (specialty.options.length === 1) {
-    for (const value of view.filters.specialty) specialty.add(new Option(value, value))
-  }
-  const recoveries = Object.values(state.recoveries)
-  const metrics = [
-    ['Liberados', recoveries.filter((row) => row.status !== 'late').length],
-    ['Recuperados', recoveries.filter((row) => row.status === 'assigned').length],
-    ['Cancelaciones tardías', recoveries.filter((row) => row.status === 'late').length],
-    ['Agotados sin reasignar', recoveries.filter((row) => row.status === 'exhausted').length],
-    ['Cancelaciones previas', view.report.previous],
-    ['Inasistencias', view.report.missed],
-  ]
-  $('report-metrics').innerHTML = metrics.map(([label, total]) =>
-    `<div class="rounded-xl border border-line bg-canvas p-4"><div><p class="text-xs font-medium text-muted">${label}</p><strong class="mt-2 block text-2xl tabular-nums">${total}</strong></div></div>`).join('')
-  renderReminders()
-  renderHistory()
-}
-
-const reportPages = { reminders: 0, history: 0 }
-
-function reportPage<T>(name: ReportName, rows: T[], empty: string) {
-  const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
-  const index = Math.min(reportPages[name], last)
-  reportPages[name] = index
-  renderPagination(name + '-', index, rows.length, empty)
-  return rows.slice(index * pageSize, (index + 1) * pageSize)
-}
-
-function renderReminders() {
-  const patient = normalizePatientCode($('reminders-search', HTMLInputElement).value)
-  const specialty = $('reminders-specialty', HTMLSelectElement).value
-  const day = $('reminders-day', HTMLInputElement).value
-  const filtered = view.report.reminders.filter(row =>
-    (!patient || normalizePatientCode(row.paciente_id).includes(patient))
-    && (!specialty || row.especialidad === specialty)
-    && row.fecha_hora.startsWith(day))
-  const rows = reportPage('reminders', filtered, '0 recordatorios')
-  const empty = patient || specialty || day ? 'No hay recordatorios que coincidan con los filtros.' : 'Sin citas pendientes con riesgo registrado.'
-  $('reminders').innerHTML = rows.map(row => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(asDateTime(row.fecha_hora))}</td><td>${esc(row.especialidad)}</td><td>${row.absences}</td></tr>`).join('')
-    || `<tr><td colspan="4" class="empty">${empty}</td></tr>`
-}
-
-const normalizeSearch = (value: string) => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
-
-function renderHistory() {
-  const query = normalizeSearch($('history-search', HTMLInputElement).value)
-  const day = $('history-day', HTMLInputElement).value
-  const reply = $('history-reply', HTMLSelectElement).value
-  const offers = Object.entries(state.recoveries).flatMap(([id, row]) => row.offers.map(offer => [id, offer] as const))
-    .filter(([, offer]) => offer.at.startsWith(day) && (!reply || offer.reply === reply))
-    .filter(([id, offer]) => !query || [id, offer.paciente_id, replies[offer.reply]].some(value => normalizeSearch(value).includes(query)))
-    .sort((a, b) => b[1].at.localeCompare(a[1].at))
-  const rows = reportPage('history', offers, '0 ofertas')
-  const empty = query || day || reply ? 'No hay ofertas que coincidan con los filtros.' : 'Todavía no hay ofertas.'
-  $('offer-history').innerHTML = rows.map(([id, row]) =>
-    `<tr><td>${esc(id)}</td><td>${esc(row.paciente_id)}</td><td>${esc(asDateTime(row.at))}</td><td>${replies[row.reply]}</td>
-    <td>${row.respondedAt ? esc(asDateTime(row.respondedAt)) : '—'}</td></tr>`).join('')
-    || `<tr><td colspan="5" class="empty">${empty}</td></tr>`
-}
-
-for (const [reply, label] of Object.entries(replies)) $('history-reply', HTMLSelectElement).add(new Option(label, reply))
-
 function clearFilters(name: FilterName) {
-  for (const field of $(name + '-filters').querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) field.value = ''
+  clearFields(name)
   if (name === 'agenda') page = 0
   else if (name === 'waiting') waitingPage = 0
-  else reportPages[name] = 0
-}
-
-for (const name of ['reminders', 'history'] as const) {
-  const draw = name === 'reminders' ? renderReminders : renderHistory
-  $(name + '-prev').addEventListener('click', () => { reportPages[name]--; draw() })
-  $(name + '-next').addEventListener('click', () => { reportPages[name]++; draw() })
-  $(name + '-filters').addEventListener('input', () => {
-    reportPages[name] = 0
-    if (view) draw()
-  })
-  $(name + '-clear').addEventListener('click', () => {
-    clearFilters(name)
-    if (view) draw()
-  })
+  else resetReportPage(name)
 }
 
 function render() {
@@ -527,7 +328,7 @@ function render() {
   renderAgenda()
   updateSlots()
   if (offerDialog.open) renderOffers()
-  renderReport()
+  renderReport(view)
   renderWaiting()
 }
 
@@ -861,5 +662,5 @@ document.addEventListener('visibilitychange', () => {
 })
 
 if (offline) window.addEventListener('storage', event => {
-  if (event.key === storageKey && !busy) refresh()
+  if (event.key === offlineKey && !busy) refresh()
 })
