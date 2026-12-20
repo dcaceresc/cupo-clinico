@@ -1,10 +1,12 @@
+import { pageSize } from '../../lib/dashboard/elements.ts'
+import { TableSkeleton } from '../ui/Skeleton.tsx'
 import { usePage } from '../../hooks/useResource.ts'
 import { Pagination } from '../ui/Pagination.tsx'
 import { QueryStatus } from '../ui/QueryStatus.tsx'
 import { asDate } from '../../lib/dashboard/elements.ts'
 import { Button } from '../ui/Button.tsx'
 
-export function SlotRows({ onOffer }: { onOffer: (id: string) => void }) {
+export function SlotRows({ onOffer, count }: { count: number; onOffer: (id: string) => void }) {
   const { query, controls } = usePage('slots', {})
   return (
     <div id="available-slots" className="overflow-x-auto">
@@ -21,7 +23,8 @@ export function SlotRows({ onOffer }: { onOffer: (id: string) => void }) {
             </th>
           </tr>
         </thead>
-        <tbody id="slot-rows">
+        <tbody id="slot-rows" aria-busy={query.isPending}>
+          {query.isPending && <TableSkeleton columns={5} rows={Math.min(count, pageSize)} />}
           {query.data?.items.map(row => (
             <tr key={row.cita_id}>
               <td className="font-bold tabular-nums">

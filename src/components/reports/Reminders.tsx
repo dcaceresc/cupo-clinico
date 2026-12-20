@@ -1,3 +1,4 @@
+import { TableSkeleton } from '../ui/Skeleton.tsx'
 import { useState } from 'react'
 import { usePage, useResource } from '../../hooks/useResource.ts'
 import { QueryStatus } from '../ui/QueryStatus.tsx'
@@ -67,7 +68,7 @@ export default function Reminders() {
           }}
         />
       </div>
-      {specialties.error && <QueryStatus query={specialties} />}
+      <QueryStatus query={specialties} />
       <QueryStatus query={query} />
       <div className="overflow-x-auto">
         <table aria-labelledby="reminders-tab">
@@ -79,7 +80,8 @@ export default function Reminders() {
               <th>Faltas en 90 días</th>
             </tr>
           </thead>
-          <tbody id="reminders">
+          <tbody id="reminders" aria-busy={query.isPending}>
+            {query.isPending && <TableSkeleton columns={4} />}
             {query.data?.items.map(row => (
               <tr key={row.paciente_id + row.fecha_hora}>
                 <td>

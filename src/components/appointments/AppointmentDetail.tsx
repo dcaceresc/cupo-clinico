@@ -1,3 +1,4 @@
+import { DetailSkeleton, Skeleton } from '../ui/Skeleton.tsx'
 import { useState } from 'react'
 import type { NextStatus } from '../../lib/agenda-types.ts'
 import type { Outcome } from '../../lib/dashboard/agenda-client.ts'
@@ -23,6 +24,7 @@ interface Props {
 }
 
 export default function AppointmentDetail({ id, onDismiss: close, time, busy, controller, onCancel }: Props) {
+  const [saving, setSaving] = useState<{ status: NextStatus; actions: NextStatus[] }>()
   const [feedback, setFeedback] = useState('')
   const detail = useResource('appointment', { id })
   const { query: history, controls } = usePage('events', { id })
@@ -32,7 +34,10 @@ export default function AppointmentDetail({ id, onDismiss: close, time, busy, co
   const closeAt = row ? automaticCloseTime(row) : null
 
   async function transition(status: NextStatus) {
+    setSaving({ status, actions: statuses })
+    setFeedback('')
     const result = await controller.perform({ action: 'transition', id, status })
+    setSaving(undefined)
     if (!result) {
       setFeedback(controller.get().error || 'El estado de la cita o el horario no permite este cambio.')
     } else if (status === 'cancelada') {
@@ -49,6 +54,11 @@ export default function AppointmentDetail({ id, onDismiss: close, time, busy, co
       </div>
       <div id="detail">
         <QueryStatus query={detail} />
+        {detail.isPending && (
+          <div className="px-6">
+            <DetailSkeleton message="Cargando detalle de cita…" />
+          </div>
+        )}
         {row && (
           <div className="detail-body p-6">
             <p className="eyebrow">
@@ -58,7 +68,13 @@ export default function AppointmentDetail({ id, onDismiss: close, time, busy, co
             <p>
               {asDate(row.fecha_hora)} · {row.fecha_hora.slice(11)} · Box {row.box} · {row.paciente_id}
             </p>
-            <StatusPill status={row.estado} />
+            {saving ? (
+              <p role="status" className="text-sm font-semibold text-accent">
+                {saving.status === 'cancelada' ? 'Cancelando cita…' : 'Actualizando cita…'}
+              </p>
+            ) : (
+              <StatusPill status={row.estado} />
+            )}
             {row.risk && (
               <p className="callout late">
                 <strong>Riesgo de inasistencia</strong>
@@ -66,37 +82,47 @@ export default function AppointmentDetail({ id, onDismiss: close, time, busy, co
                 Dos o más faltas en los últimos 90 días.
               </p>
             )}
-            {statuses.length > 0 && (
-              <>
-                <ClockCaption time={time} />
-                <div className="detail-actions">
-                  {statuses.map(status => {
-                    const limit = status === 'no_asistio' ? manualAbsenceStart(row) : minimum
-                    return (
-                      <Button
-                        key={status}
-                        action={status}
-                        data-status={status}
-                        label={time < limit ? buttons[status].label + ' desde ' + asDateTime(limit) : undefined}
-                        disabled={
-                          busy ||
-                          !history.data ||
-                          time < minimum ||
-                          time < limit ||
-                          (closeAt !== null && time >= closeAt)
-                        }
-                        onClick={() => transition(status)}
-                      />
-                    )
-                  })}
-                </div>
-              </>
+            {saving ? (
+              <div className="detail-actions">
+                <Skeleton className="mb-3 h-11 w-full" />
+                {saving.actions.map(status => (
+                  <Skeleton key={status} className="h-10 w-full" />
+                ))}
+              </div>
+            ) : (
+              statuses.length > 0 && (
+                <>
+                  <ClockCaption time={time} />
+                  <div className="detail-actions">
+                    {statuses.map(status => {
+                      const limit = status === 'no_asistio' ? manualAbsenceStart(row) : minimum
+                      return (
+                        <Button
+                          key={status}
+                          action={status}
+                          data-status={status}
+                          label={time < limit ? buttons[status].label + ' desde ' + asDateTime(limit) : undefined}
+                          disabled={
+                            busy ||
+                            !history.data ||
+                            time < minimum ||
+                            time < limit ||
+                            (closeAt !== null && time >= closeAt)
+                          }
+                          onClick={() => transition(status)}
+                        />
+                      )
+                    })}
+                  </div>
+                </>
+              )
             )}
             <p className="feedback" role="status">
               {feedback}
             </p>
             <QueryStatus query={history} />
-            {history.data && (
+            {(saving || history.isPending) && <Skeleton className="mt-4 h-4 w-44" />}
+            {!saving && history.data && (
               <details className="mt-3 text-sm">
                 <summary className="cursor-pointer font-bold">Historial de la cita</summary>
                 {history.data.items.map((item, index) => (

@@ -1,3 +1,4 @@
+import { Skeleton } from '../ui/Skeleton.tsx'
 import { Activity, lazy, Suspense, useState } from 'react'
 import { useResource } from '../../hooks/useResource.ts'
 import { QueryStatus } from '../ui/QueryStatus.tsx'
@@ -40,7 +41,12 @@ export default function Reports() {
         </div>
       </div>
       <QueryStatus query={query} />
-      <div id="report-metrics" className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-3 xl:grid-cols-6">
+      <div
+        id="report-metrics"
+        aria-busy={query.isPending}
+        className="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-3 xl:grid-cols-6"
+      >
+        {query.isPending && Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-24 w-full" />)}
         {metrics.map(([label, total]) => (
           <div key={label} className="rounded-xl border border-line bg-canvas p-4">
             <div>
