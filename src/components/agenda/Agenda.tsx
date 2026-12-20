@@ -1,6 +1,9 @@
-import { memo, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import type { DashboardController } from '../../lib/dashboard/controller.ts'
-import { emptyFilters } from '../../lib/dashboard/controller.ts'
+import type { Group } from '../../lib/agenda-query.ts'
+import { normalizePatientCode } from '../../lib/agenda-query.ts'
+import { useDebounced, useResource } from '../../hooks/useResource.ts'
+import { QueryStatus } from '../ui/QueryStatus.tsx'
 import { pageSize } from '../../lib/dashboard/elements.ts'
 import { AppointmentRows } from '../appointments/AppointmentRows.tsx'
 import { SlotRows } from '../offers/SlotRows.tsx'
@@ -20,24 +23,57 @@ const selects = [
 
 interface Props {
   days: string[]
-  hidden: boolean
+  onDetail: (id: string) => void
   controller: DashboardController
   snapshot: ReturnType<DashboardController['get']>
   onOffer: (id: string) => void
 }
 
-export const Agenda = memo(function Agenda({ days, hidden, controller, snapshot, onOffer }: Props) {
-  const { view, filters, loading, skeleton, unavailable, busy } = snapshot
-  const { refresh } = controller
+const emptyFilters = { specialty: '', professional: '', box: '', patient: '' }
+
+export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer, onDetail }: Props) {
+  const { day, busy, clock } = snapshot
+  const [filters, setFilters] = useState({ ...emptyFilters, group: 'scheduled' as Group, page: 1, day })
   const [showSlots, setShowSlots] = useState(false)
-  const index = days.indexOf(filters.day)
-  const count = view?.slots.length ?? 0
+  const index = days.indexOf(day)
+  const count = clock?.pendingCount ?? 0
   const slots = showSlots && count > 0
   if (showSlots && !count) setShowSlots(false)
+  if (filters.day !== day) setFilters({ ...filters, day, page: 1 })
 
-  return <div className="workspace" id="agenda-view" hidden={hidden} inert={busy}>
+  function refresh(changes: Partial<typeof filters>) {
+    if (changes.day) controller.selectDay(changes.day)
+    setFilters({ ...filters, page: 1, ...changes })
+  }
+
+  const { patient, day: selected, ...params } = filters
+  const search = useDebounced(normalizePatientCode(patient))
+  const typing = search !== normalizePatientCode(patient)
+  const query = useResource('appointments', { ...params, patient: normalizePatientCode(patient), desde: selected, hasta: selected, limit: pageSize },
+    !slots && !typing && selected === day)
+  const view = query.data
+  const specialties = useResource('specialties', { limit: 100 })
+  const professionals = useResource('professionals', { limit: 100 })
+  const boxes = useResource('boxes', { limit: 100 })
+  const options = {
+    specialty: specialties.data?.items.map(item => item.especialidad),
+    professional: professionals.data?.items.map(item => item.profesional_id),
+    box: boxes.data?.items.map(item => item.box),
+  }
+  const loading = typing || query.isPending || query.isPlaceholderData
+  const [skeleton, setSkeleton] = useState(false)
+  useEffect(() => {
+    if (!loading) return setSkeleton(false)
+    const timer = setTimeout(() => setSkeleton(true), 300)
+    return () => clearTimeout(timer)
+  }, [loading])
+  const unavailable = query.isError
+
+  return <div className="workspace" id="agenda-view" inert={busy}>
     <section className="panel schedule" aria-labelledby="schedule-title">
       <h2 id="schedule-title" className="sr-only">Citas</h2>
+      {[specialties, professionals, boxes, query].map((result, index) =>
+        result.error && <QueryStatus key={index} query={result} />)}
       <div id="patient-filter" hidden={slots}>
         <div className="agenda-calendar" role="group" aria-label="Navegar por día">
           <label htmlFor="agenda-day" className="font-bold max-sm:sr-only">Día de la agenda</label>
@@ -56,7 +92,7 @@ export const Agenda = memo(function Agenda({ days, hidden, controller, snapshot,
             <select id={field} value={filters[field]} aria-label={label}
               onChange={event => refresh({ [field]: event.target.value })}>
               <option value="">{placeholder}</option>
-              {view?.filters[field].map(value => <option key={value}>{value}</option>)}
+              {[...new Set(options[field])].sort((a, b) => a.localeCompare(b, 'es')).map(value => <option key={value}>{value}</option>)}
             </select>
           </label>)}
           <Button id="agenda-clear" action="clearFilters" onClick={() => refresh(emptyFilters)} />
@@ -75,23 +111,19 @@ export const Agenda = memo(function Agenda({ days, hidden, controller, snapshot,
           </button>
         </div>
       </div>
-      <div id="available-slots" className="overflow-x-auto" hidden={!slots}>
-        <table aria-label="Cupos disponibles"><thead><tr><th>Fecha y hora</th><th>Especialidad</th><th>Profesional / Box</th><th>Oferta pendiente</th><th><span className="sr-only">Acción</span></th></tr></thead>
-          <tbody id="slot-rows">{view && <SlotRows view={view} onOffer={onOffer} />}</tbody>
-        </table>
-      </div>
+      {slots && <SlotRows onOffer={onOffer} />}
       <div id="appointments" hidden={slots}>
         <div className="overflow-x-auto">
           <table><thead><tr><th scope="col">Fecha y hora</th><th scope="col">Paciente</th><th scope="col">Especialidad</th><th scope="col">Profesional / Box</th><th scope="col">Estado</th><th scope="col"><span className="sr-only">Acción</span></th></tr></thead>
             <tbody id="rows" inert={loading} aria-busy={loading || undefined}>
-              {skeleton ? Array.from({ length: pageSize }, (_, i) => <AgendaSkeleton key={i} />)
-                : !unavailable && view && <AppointmentRows view={view} controller={controller} />}
+              {loading && skeleton ? Array.from({ length: pageSize }, (_, i) => <AgendaSkeleton key={i} />)
+                : view && <AppointmentRows rows={view.items} onDetail={onDetail} />}
             </tbody>
           </table>
         </div>
-        <Pagination label="Paginación de citas" page={filters.page} total={view?.pagination.total ?? 0}
+        <Pagination label="Paginación de citas" page={view?.pagination.page ?? 1} total={view?.pagination.total ?? 0}
           empty="0 citas" busy={loading || unavailable} onChange={page => refresh({ page })}
-          caption={skeleton ? 'Cargando citas…' : unavailable ? 'Agenda no disponible' : undefined} />
+          caption={loading ? 'Cargando citas…' : unavailable ? 'Agenda no disponible' : undefined} />
       </div>
     </section>
   </div>

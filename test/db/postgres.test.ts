@@ -1,6 +1,6 @@
 import { writeResource } from '../../server/api/mutations.ts'
 import { resourceQuery } from '../../server/api/resources.ts'
-import { memoryResource } from '../../server/repositories/memory-resources.ts'
+import { memoryResource } from '../../src/lib/memory-resources.ts'
 import { postgresResource } from '../../server/repositories/postgres-resources.ts'
 import { resourceReader } from '../../server/services/resource-service.ts'
 import type { Resource } from '../../src/lib/agenda-query.ts'
@@ -255,11 +255,17 @@ test('R3/R5: project only open slots, eligible candidates, events and scoped off
   const next = await postgresResource(db, key, query('candidates', 'limit=1'), 123)
   assert.ok(next && next !== 'expired' && typeof next.data === 'object' && 'items' in next.data && Array.isArray(next.data.items))
   assert.equal(next.data.items[0].paciente_id, 'PAC-031')
-  for (const resource of ['offers', 'slots', 'candidates', 'events', 'metrics'] as const) {
+  for (const resource of ['offers', 'slots', 'candidates', 'events', 'metrics', 'clock'] as const) {
     const q = query(resource, resource === 'offers' ? 'reply=pending&appointment=' + id : '')
     const result = await postgresResource(db, key, q, 123)
     assert.ok(result && result !== 'expired')
     assert.deepEqual(result.data, memoryResource(data, record.load().state, q, 123), resource)
+  }
+  for (const search of ['cit0068', 'pac-022', 'pendiente', 'Rechazó', 'sin coincidencias']) {
+    const q = query('offers', 'limit=1&search=' + encodeURIComponent(search))
+    const result = await postgresResource(db, key, q, 123)
+    assert.ok(result && result !== 'expired')
+    assert.deepEqual(result.data, memoryResource(data, record.load().state, q, 123), search)
   }
   assert.equal(await postgresResource(db, randomUUID(), query('events'), 0), null)
 })

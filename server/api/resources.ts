@@ -8,6 +8,7 @@ import { apiError, apiSuccess, identifier } from './http.ts'
 
 const reader = resourceReader({ database: getDatabase, legacy, service: getAgendaService, now: Date.now })
 const extraFilters = z.object({
+  search: z.string().optional(),
   center: identifier.optional(),
   appointment: identifier.optional(),
   priority: z.enum(['Alta', 'Media', 'Baja']).optional(),

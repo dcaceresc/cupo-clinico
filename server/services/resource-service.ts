@@ -2,7 +2,7 @@ import type { AgendaService } from './agenda-service.ts'
 import type { Database } from '../db/connection.ts'
 import type { ResourceQuery } from '../../src/lib/agenda-query.ts'
 import data from '../../src/data/demo.json' with { type: 'json' }
-import { memoryResource } from '../repositories/memory-resources.ts'
+import { memoryResource } from '../../src/lib/memory-resources.ts'
 import { postgresResource } from '../repositories/postgres-resources.ts'
 
 interface Dependencies {

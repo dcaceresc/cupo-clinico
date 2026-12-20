@@ -14,6 +14,9 @@ const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number
   && new Date(stamp(value)).toISOString().slice(0, 10) === value
 export const normalizePatientCode = (value: string) => value.toUpperCase().replace(/[-\s]/g, '')
 
+export const replyLabels = { pending: 'Pendiente', accepted: 'Aceptó', rejected: 'Rechazó', unanswered: 'No contestó', unavailable: 'Descartada' }
+export const normalizeSearch = (value: string) => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
+
 export function parseQuery(params: URLSearchParams) {
   const group = params.get('group') ?? 'scheduled'
   const desde = params.get('desde')
@@ -109,7 +112,7 @@ export const resourceFilters = {
   waiting: ['page', 'limit', 'center', 'specialty', 'patient', 'priority'],
   slots: ['page', 'limit', 'desde', 'hasta', 'specialty', 'professional', 'box', 'center'],
   candidates: ['page', 'limit'],
-  offers: ['page', 'limit', 'appointment', 'patient', 'reply', 'desde', 'hasta'],
+  offers: ['search', 'page', 'limit', 'appointment', 'patient', 'reply', 'desde', 'hasta'],
   metrics: [],
   reminders: ['page', 'limit', 'patient', 'specialty', 'desde', 'hasta'],
   specialties: ['page', 'limit'],
@@ -124,6 +127,7 @@ export type ResourceQuery = Query & {
   id: string
   center?: string
   priority?: string
+  search?: string
   reply?: string
   appointment?: string
 }

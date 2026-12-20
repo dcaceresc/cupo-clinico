@@ -1,28 +1,20 @@
 import { useState } from 'react'
-import { usePage } from '../../hooks/usePage.ts'
-import { normalizePatientCode } from '../../lib/agenda-query.ts'
+import { usePage } from '../../hooks/useResource.ts'
+import { QueryStatus } from '../ui/QueryStatus.tsx'
+import { replyLabels as replies } from '../../lib/agenda-query.ts'
 import { asDateTime } from '../../lib/dashboard/elements.ts'
 import { Button } from '../ui/Button.tsx'
-import type { AgendaView } from '../../lib/agenda-query.ts'
 import { Pagination } from '../ui/Pagination.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
-const replies = { pending: 'Pendiente', accepted: 'Aceptó', rejected: 'Rechazó', unanswered: 'No contestó', unavailable: 'Descartada' }
-const normalizeSearch = (value: string) => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
-
-export function OfferHistory({ view, hidden }: { view: AgendaView, hidden: boolean }) {
+export default function OfferHistory() {
   const [search, setSearch] = useState('')
   const [day, setDay] = useState('')
   const [reply, setReply] = useState('')
-  const query = normalizeSearch(search)
-  const offers = Object.entries(view.state.recoveries).flatMap(([id, row]) => row.offers.map(offer => [id, offer] as const))
-    .filter(([, offer]) => offer.at.startsWith(day) && (!reply || offer.reply === reply))
-    .filter(([id, offer]) => !query || [id, offer.paciente_id, replies[offer.reply]].some(value => normalizeSearch(value).includes(query)))
-    .sort((a, b) => b[1].at.localeCompare(a[1].at))
-  const { items, controls, reset } = usePage(offers)
-  const empty = query || day || reply ? 'No hay ofertas que coincidan con los filtros.' : 'Todavía no hay ofertas.'
+  const { query, controls, reset } = usePage('offers', { search, reply, desde: day, hasta: day })
+  const empty = search || day || reply ? 'No hay ofertas que coincidan con los filtros.' : 'Todavía no hay ofertas.'
 
-  return <div id="history-panel" role="tabpanel" aria-labelledby="history-tab" tabIndex={0} hidden={hidden}>
+  return <div id="history-panel" role="tabpanel" aria-labelledby="history-tab" tabIndex={0}>
     <div id="history-filters" className="table-filters" role="group" onChange={reset} aria-label="Filtros de ofertas">
       <label className="relative min-w-0 grow basis-72">
         <Icon name="magnify" className="pointer-events-none absolute top-3 left-3 size-4 text-muted" />
@@ -43,15 +35,16 @@ export function OfferHistory({ view, hidden }: { view: AgendaView, hidden: boole
         reset()
       }} />
     </div>
+    <QueryStatus query={query} />
     <div className="overflow-x-auto">
       <table aria-labelledby="history-tab">
         <thead><tr><th>Cita</th><th>Paciente</th><th>Ofrecida</th><th>Respuesta</th><th>Respondida</th></tr></thead>
         <tbody id="offer-history">
-          {items.map(([id, row]) => <tr key={id + row.paciente_id}>
-            <td>{id}</td><td>{row.paciente_id}</td><td>{asDateTime(row.at)}</td><td>{replies[row.reply]}</td>
+          {query.data?.items.map(row => <tr key={row.id}>
+            <td>{row.cita_id}</td><td>{row.paciente_id}</td><td>{asDateTime(row.at)}</td><td>{replies[row.reply]}</td>
             <td>{row.respondedAt ? asDateTime(row.respondedAt) : '—'}</td>
           </tr>)}
-          {!items.length && <tr><td colSpan={5} className="empty">{empty}</td></tr>}
+          {query.data && !query.data.items.length && <tr><td colSpan={5} className="empty">{empty}</td></tr>}
         </tbody>
       </table>
     </div>

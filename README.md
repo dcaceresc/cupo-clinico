@@ -72,7 +72,7 @@ Los scripts de administración requieren una rama con prefijo `cupo-pr` y compru
 
 Con PostgreSQL activo, las sesiones nuevas se crean allí. Las anteriores permanecen en Redis o archivos y se consultan cuando la sesión falta en PostgreSQL. Cada sesión se escribe en un único almacén. Un fallo de PostgreSQL devuelve un error de disponibilidad. Para volver a crear sesiones en el almacén anterior, mantenlo configurado y activa `CUPO_ROLLBACK=true` junto con PostgreSQL. Así las sesiones existentes siguen disponibles. Cambiar a `CUPO_STORAGE=legacy` oculta las sesiones de PostgreSQL y el navegador puede descartar su identificador al recibir un 404.
 
-Las escrituras comprueban la versión y guardan los cambios en una transacción. La interfaz actual conserva `/api/agenda` y sus filtros en memoria. Las rutas v1 de consulta usan proyecciones SQL al seleccionar PostgreSQL.
+Las escrituras comprueban la versión y guardan los cambios en una transacción. La interfaz aplica los filtros y la paginación mediante `/api/v1/`. Las rutas v1 de consulta usan proyecciones SQL al seleccionar PostgreSQL.
 
 `pnpm db:prune` y `pnpm neon:prune` cuentan las sesiones con más de 30 días desde su última escritura, excluida la plantilla. Solo al añadir `--apply` se eliminan esas sesiones y sus registros asociados. La limpieza es manual.
 
@@ -130,8 +130,8 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 
 ## Stack y decisiones
 
-- Astro, React, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
-- La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada sin reloj activo mientras su contenido siga igual. La interfaz solicita siete citas por página. La lista de espera se pagina en el navegador en grupos de siete pacientes después de filtrar por centro y código de paciente y ordenar por prioridad y antigüedad. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. Los archivos y Redis leen el JSON completo de la sesión guardada.
+- Astro, React, TanStack Query, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
+- La interfaz pide siete filas por página. Con PostgreSQL, la API filtra, ordena y pagina en SQL. Los archivos y Redis leen el JSON de la sesión y devuelven solo la proyección solicitada. La demo sin conexión comparte esas proyecciones en memoria.
 - Las transiciones siguen el flujo del enunciado. La demo permite marcar una inasistencia desde el minuto siguiente al inicio hasta antes del término y guarda el minuto del registro manual. Solo se puede confirmar una cita antes de que termine. Una cancelación puede generar una oferta desde los 60 minutos de anticipación.
 - Las ofertas se ordenan por prioridad e ingreso. Si hay empate exacto, se usa el identificador. Las citas de reemplazo conservan profesional, box, código de especialidad, código de consulta y horario. La aceptación valida de nuevo disponibilidad del paciente y el box, incluidos tramos que se superponen.
 - Se conserva la cita cancelada y se crea otra al reasignar. El registro de ofertas guarda el momento de contacto y de respuesta con el perfil Secretaria. La API carece de operaciones para borrar ofertas. Si dos clientes intentan guardar sobre la misma versión de la sesión, una operación recibe un conflicto y actualiza su agenda.
@@ -140,7 +140,7 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 
 ### API REST v1
 
-Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. La interfaz conserva `/api/agenda`. Puedes consultar `GET /api/v1/session` en Scalar en `/docs/` o pasando el mismo `workspace` que devuelve la primera escritura en la API anterior.
+Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. React usa `/api/v1/` en todas las vistas. La ruta `/api/agenda` permanece disponible para clientes anteriores. Ambas API comparten el identificador `workspace`.
 
 Sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, las reglas de la agenda procesan la sesión completa y se vuelve a leer la proyección en una transacción nueva.
 
@@ -148,12 +148,12 @@ Las otras consultas GET devuelven `data` junto a `meta.version` y `meta.serverNo
 
 | Ruta bajo `/api/v1/` | Datos |
 | --- | --- |
-| `clock` | Reloj, hora simulada y próximo vencimiento de cita o cupo |
+| `clock` | Reloj, hora simulada, próximo vencimiento y cantidad de cupos pendientes |
 | `appointments` | Citas por grupo, fechas, centro, paciente, especialidad, profesional y box. Incluye los totales por grupo |
 | `appointments/{id}` y `appointments/{id}/events` | Detalle con riesgo e historial independiente |
 | `waiting-list` | Espera por centro, especialidad, prioridad y paciente |
-| `slots` y `slots/{id}/candidates` | Cupos abiertos y candidatos elegibles en orden de asignación |
-| `offers` | Ofertas por cita, paciente, fechas y respuesta |
+| `slots` y `slots/{id}/candidates` | Cupos con destinatario y prioridad de la oferta vigente, y candidatos elegibles en orden de asignación |
+| `offers` | Ofertas por cita, paciente, fechas y respuesta. El filtro `search` busca por código de cita, paciente o texto de respuesta sin distinguir tildes |
 | `reports/metrics` y `reports/reminders` | Indicadores y recordatorios priorizados |
 | `catalogs/specialties`, `catalogs/professionals`, `catalogs/centers` y `catalogs/boxes` | Catálogos paginados |
 
@@ -164,6 +164,8 @@ El middleware valida con Zod que el identificador sea un único UUID v4 en minú
 ### Escrituras de la API v1
 
 Las nueve operaciones se pueden probar en el grupo **Operaciones** de Scalar. Envía JSON con un máximo de 2.048 bytes. Para iniciar una demo usa `POST /api/v1/session/reset` sin parámetros de consulta. Genera un UUID v4 en minúsculas con `crypto.randomUUID()` y envíalo como `workspace` en el cuerpo. El reloj arranca el 16 de diciembre a las 12:00, o en el minuto indicado por `at` dentro de los tres días de la demo. El reinicio conserva las sesiones anteriores.
+
+Si la primera acción es cambiar el estado de una cita sin iniciar el reloj, la interfaz envía `{"version":0,"create":true}` a la ruta de transición con un `workspace` nuevo en la URL. La API crea la sesión y registra el cambio en una sola operación. Reutilizar ese identificador con `create` devuelve un conflicto.
 
 En todas las demás escrituras añade `?workspace=<uuid>` a la URL y usa el último `data.version` o `meta.version` recibido. Solo el reinicio y la configuración del reloj aceptan `at`. Las demás operaciones usan la hora del servidor aplicada a la simulación.
 
@@ -180,6 +182,12 @@ Para reproducir la reasignación de Cardiología desde una sesión nueva, config
 Pedir la oferta de un cupo con oferta pendiente devuelve la vigente. Si se agotaron los candidatos y el cupo aún no empezó, la solicitud vuelve a evaluar la disponibilidad. Una oferta respondida no se puede reutilizar para responder en nombre de otra persona.
 
 Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repetido, una versión obsoleta o una respuesta reemplazada devuelven 409. Consulta la sesión y el recurso afectado antes de volver a actuar. Una transición fuera de horario devuelve 422. Los cierres automáticos pendientes pueden guardarse aunque se rechace la acción. En PostgreSQL, la actualización condicional de la versión, las citas, el reloj, la espera, las recuperaciones, las ofertas y los eventos forman una sola transacción.
+
+### Carga por vista y caché
+
+La primera visita consulta la sesión y el reloj. Con el día simulado resuelto, pide la página de citas y los catálogos de especialidades, profesionales y boxes. La lista de espera solicita su página y los centros al abrirla. El detalle de cita consulta la ficha y sus eventos. Jefatura solicita indicadores y recordatorios, y carga el historial al seleccionar su pestaña.
+
+React difiere las vistas secundarias con `React.lazy`. TanStack Query separa la caché en memoria por sesión, recurso y parámetros, comparte peticiones simultáneas y cancela los fetch obsoletos. Los resultados de agenda, espera, cupos, indicadores y recordatorios se mantienen frescos 30 segundos. Los eventos y ofertas duran un minuto, los profesionales, centros y boxes una hora, y las especialidades un día. El detalle y el reloj se consultan bajo demanda. Al escribir se invalidan los recursos afectados. Una sesión nueva limpia la caché.
 
 ### Recorrido de una operación de agenda
 

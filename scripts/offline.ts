@@ -10,13 +10,21 @@ if (!stylesheet || !script) throw new Error('Compiled demo assets were not found
 
 const load = (match: RegExpMatchArray) => readFile(new URL(match[1].slice(1), dist), 'utf8')
 // React comparte módulos con el cliente de Astro. Reunirlos para abrir la demo por file://.
-async function bundle(entry: string) {
+async function bundle() {
   const result = await build({
     configFile: false,
     publicDir: false,
+    define: { 'process.env.NODE_ENV': JSON.stringify('production') },
     build: {
       write: false,
-      lib: { entry: fileURLToPath(new URL(entry.slice(1), dist)), formats: ['iife'], name: 'Dashboard' },
+      rolldownOptions: {
+        onwarn(warning, warn) {
+          // Toda la demo se ejecuta en el navegador, incluidas las dependencias marcadas con «use client».
+          if (warning.code === 'MODULE_LEVEL_DIRECTIVE' && warning.message.includes('use client')) return
+          warn(warning)
+        },
+      },
+      lib: { entry: fileURLToPath(new URL('../src/lib/dashboard/hydrate.ts', import.meta.url)), formats: ['iife'], name: 'Dashboard' },
     },
   })
   const generated = Array.isArray(result) ? result[0] : result
@@ -27,7 +35,7 @@ async function bundle(entry: string) {
 }
 
 const [styles, js, font, ofl, mdi] = await Promise.all([
-  load(stylesheet), bundle(script[1]), readFile(new URL('fonts/montserrat.woff2', dist)),
+  load(stylesheet), bundle(), readFile(new URL('fonts/montserrat.woff2', dist)),
   readFile(new URL('fonts/OFL.txt', dist), 'utf8'), readFile(new URL('mdi-LICENSE.txt', dist), 'utf8'),
 ])
 const css = styles.replace('/fonts/montserrat.woff2', 'data:font/woff2;base64,' + font.toString('base64'))
