@@ -2,7 +2,7 @@
 import paths from '../../lib/mdi-paths.json'
 const { name, class: extra } = Astro.props
 const path = paths[name]
-if (!path) throw new Error(`Icono MDI desconocido: ${name}`)
+if (!path) throw new Error(`Unknown MDI icon: ${name}`)
 ---
 <svg viewBox="0 0 24 24" class:list={['mdi', 'mdi-' + name, extra]} aria-hidden="true" focusable="false">
   <path d={path} />

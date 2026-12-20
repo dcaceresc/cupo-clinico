@@ -1,0 +1,45 @@
+# Repository Guidelines
+
+## Idioma y estilo
+
+- **Todos los comentarios del código deben estar en español.** Aplica esta regla al escribir o modificar comentarios de línea, bloques y documentación en línea, incluidas las pruebas y los scripts.
+- Escribe en inglés los identificadores, nombres de archivos, pruebas y mensajes técnicos. Conserva los campos existentes de la API, como `paciente_id`. Redacta en español los textos de interfaz.
+- Usa módulos ES, dos espacios, comillas simples y JavaScript sin punto y coma final. Usa PascalCase para componentes Astro, kebab-case para archivos de módulos y camelCase para funciones. No hay formateador ni linter configurados.
+
+## Estructura y reglas de negocio
+
+- Organiza páginas en `src/pages/`, componentes en `src/components/`, estilos Tailwind en `src/styles/` y recursos en `src/assets/` o `public/`.
+- Centraliza R1–R7 en `src/lib/agenda.mjs` para compartir las reglas entre la API y la demo sin conexión. Mantén filtros y paginación en `src/lib/agenda-query.mjs`.
+- `api/agenda.js` expone la API en Vercel. `server/` contiene los controladores y la persistencia.
+
+## Desarrollo y validación
+
+Usa Node.js 26.x y pnpm 12.29.0.
+
+- Instala con `pnpm install --frozen-lockfile` e inicia con `pnpm dev`.
+- Antes de entregar, ejecuta `pnpm test`, `pnpm build` y `pnpm run build:offline`.
+- Verifica los cambios de agenda con `pnpm preview` y `dist/demo-local.html`.
+- Usa `node:test` y `node:assert/strict` en `test/*.test.mjs`. Identifica la regla o criterio correspondiente, por ejemplo R4 o CA5. Cubre límites horarios, rechazos y regresiones.
+
+## Ramas, commits y pull requests
+
+Usa ramas descriptivas como `fix/disponibilidad-paciente`. Conserva los cambios ajenos. Agrupa cada funcionalidad con sus pruebas y documentación en un mismo commit.
+
+Sigue Conventional Commits. Usa únicamente `feat`, `fix`, `refactor`, `docs`, `style`, `test`, `perf`, `build`, `ci`, `chore` o `revert`. Incluye un alcance cuando corresponda.
+
+Escribe el título en español, con verbo en infinitivo, breve y sin punto final. **El cuerpo es obligatorio.** Sepáralo con una línea en blanco y explica en español qué cambió y por qué.
+
+```text
+fix(agenda): impedir atenciones anticipadas
+
+Validar la hora de inicio para evitar que una atención anticipada
+permita asignar otra cita en el mismo horario.
+```
+
+Para cambios incompatibles, añade `!` antes de los dos puntos y un pie `BREAKING CHANGE:` en español.
+
+Redacta título y descripción del PR en español. Detalla la validación, vincula incidencias relacionadas y adjunta capturas para cambios visuales.
+
+## Seguridad y despliegue
+
+Usa datos ficticios. Nunca publiques credenciales, sesiones ni `.cupo-data/`. Recuerda que subir cambios a `main` despliega automáticamente en Vercel.

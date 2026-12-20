@@ -4,7 +4,7 @@ const dist = new URL('../dist/', import.meta.url)
 const html = await readFile(new URL('index.html', dist), 'utf8')
 const stylesheet = html.match(/<link rel="stylesheet" href="(\/_astro\/[^"]+\.css)">/)
 const script = html.match(/<script type="module" src="(\/_astro\/[^"]+\.js)"><\/script>/)
-if (!stylesheet || !script) throw new Error('No se encontraron los archivos compilados de la demo.')
+if (!stylesheet || !script) throw new Error('Compiled demo assets were not found.')
 
 const load = (match) => readFile(new URL(match[1].slice(1), dist), 'utf8')
 const [styles, js, font, ofl, mdi] = await Promise.all([

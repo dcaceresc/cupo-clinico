@@ -1,6 +1,6 @@
 export const reference = '2026-12-16 12:00'
 export const priority = { Alta: 0, Media: 1, Baja: 2 }
-export const active = ['agendada', 'confirmada', 'llego']
+const occupiesTime = (row) => !['cancelada', 'no_asistio'].includes(row.estado)
 const actor = 'Secretaria'
 export const routes = { agendada: ['confirmada', 'cancelada', 'no_asistio'], confirmada: ['llego', 'cancelada', 'no_asistio'], llego: ['atendida'] }
 export const statusLabels = {
@@ -10,7 +10,7 @@ export const statusLabels = {
 export const waitingOrder = (a, b) => priority[a.prioridad] - priority[b.prioridad]
   || a.fecha_ingreso.localeCompare(b.fecha_ingreso) || a.paciente_id.localeCompare(b.paciente_id)
 const minute = 60_000
-// UTC is used only for arithmetic on the dataset's local wall-clock timestamps.
+// Usar UTC solo para calcular diferencias entre las horas locales de la simulación.
 export const stamp = (value) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
 const end = (appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
 
@@ -27,11 +27,12 @@ const overlaps = (a, b) => stamp(a.fecha_hora) < end(b) && stamp(b.fecha_hora) <
 const sameQueue = (a, b) => a.centro_id === b.centro_id && a.especialidad_codigo === b.especialidad_codigo
 
 export function candidates(state, appointment, offers = []) {
-  return state.waiting.filter((person) =>
-    sameQueue(person, appointment)
-    && !offers.some((offer) => offer.paciente_id === person.paciente_id)
-    && !state.agenda.some((other) => person.paciente_id === other.paciente_id
-      && active.includes(other.estado) && overlaps(other, appointment))
+  const excluded = new Set(offers.map(offer => offer.paciente_id))
+  for (const other of state.agenda) {
+    if (occupiesTime(other) && overlaps(other, appointment)) excluded.add(other.paciente_id)
+  }
+  return state.waiting.filter(person =>
+    sameQueue(person, appointment) && !excluded.has(person.paciente_id)
   ).sort(waitingOrder)
 }
 
@@ -57,7 +58,7 @@ const event = (state, appointment, at, label, detail) =>
 export function slotOccupied(state, appointment) {
   return state.agenda.some((other) => other.cita_id !== appointment.cita_id
     && other.centro_id === appointment.centro_id && other.box === appointment.box
-    && !['cancelada', 'no_asistio'].includes(other.estado)
+    && occupiesTime(other)
     && overlaps(other, appointment))
 }
 
@@ -68,19 +69,21 @@ function validTime(at) {
     && stamp(at) >= stamp(reference)
 }
 
-export function earliestAction(state, id) {
-  // Acceptance is recorded on the cancelled appointment, including for nested replacements.
+export function earliestAction(state, appointment) {
+  const id = appointment.cita_id
+  // La aceptación se registra en la cita cancelada, incluso en reemplazos sucesivos.
   const parent = id.endsWith('-R') && state.recoveries[id.slice(0, -2)]
-  const created = parent?.offers?.at(-1)?.respondedAt ?? reference
+  let minimum = parent?.offers?.at(-1)?.respondedAt ?? reference
+  if (appointment.estado === 'llego' && appointment.fecha_hora > minimum) minimum = appointment.fecha_hora
   return state.events.reduce((latest, event) =>
-    event.appointment === id && event.at > latest ? event.at : latest, created)
+    event.appointment === id && event.at > latest ? event.at : latest, minimum)
 }
 
 function offerNext(state, appointment, recovery, at) {
   const reserved = new Set()
   for (const other of state.agenda) {
     const pending = state.recoveries[other.cita_id]?.offers.at(-1)
-    if (pending?.reply === 'pending' && (sameQueue(other, appointment) || overlaps(other, appointment)))
+    if (pending?.reply === 'pending' && overlaps(other, appointment))
       reserved.add(pending.paciente_id)
   }
   const next = candidates(state, appointment, recovery.offers).find(person => !reserved.has(person.paciente_id))
@@ -96,7 +99,7 @@ function offerNext(state, appointment, recovery, at) {
 export function cancel(state, id, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!appointment || !routes[appointment.estado]?.includes('cancelada') || state.recoveries[id]
-      || !validTime(at) || at < earliestAction(state, id)) {
+      || !validTime(at) || at < earliestAction(state, appointment)) {
     return false
   }
   appointment.estado = 'cancelada'
@@ -145,7 +148,7 @@ export function respond(state, id, reply, at) {
   state.waiting = state.waiting.filter((person) => person.paciente_id !== offer.paciente_id
     || person.centro_id !== original.centro_id || person.especialidad_codigo !== original.especialidad_codigo)
   recovery.status = 'assigned'
-  // Sessions saved before pending offers were reserved may contain duplicates.
+  // Al aceptar, se elimina esta entrada y se bloquean los horarios superpuestos en todas las listas.
   for (const other of state.agenda) {
     const row = state.recoveries[other.cita_id]
     const pending = row?.offers.at(-1)
@@ -159,7 +162,7 @@ export function respond(state, id, reply, at) {
 
 export function transition(state, id, next, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
-  if (!routes[appointment?.estado]?.includes(next) || !validTime(at) || at < earliestAction(state, id)) return false
+  if (!routes[appointment?.estado]?.includes(next) || !validTime(at) || at < earliestAction(state, appointment)) return false
   if (next === 'cancelada') return cancel(state, id, at)
   if (next === 'no_asistio' && stamp(at) <= stamp(appointment.fecha_hora)) return false
   appointment.estado = next

@@ -2,6 +2,10 @@
 
 Agenda ambulatoria para el desafío «No-show, cupos que no se pierden». El conjunto de datos es ficticio y el reloj de la simulación parte el **16 de diciembre de 2026 a las 12:00**.
 
+[Probar la demo publicada](https://cupo-clinico.vercel.app/) · [Documentación interactiva de la API](https://cupo-clinico.vercel.app/docs/)
+
+La URL pública corresponde a la rama `main`. Para revisar cambios de otra rama, ejecuta esa versión localmente.
+
 ## Ejecutar
 
 Usa Node.js 26.x y pnpm 12.29.0.
@@ -13,17 +17,41 @@ pnpm test
 pnpm run build
 ```
 
-Abre la URL indicada por Astro. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
+Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de iniciar la vista previa en el mismo puerto. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
 
 Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 
 ## Mostrar la demo
 
-1. En la barra superior elige **Secretaria**. La agenda abre en **Agendadas**. Todas las pestañas incluyen todas las fechas por defecto. Puedes indicar solo **Desde**, solo **Hasta** o ambos límites. Si eliges un rango personalizado, se conserva entre pestañas hasta restablecer las fechas. Busca por código de paciente, por ejemplo `PAC-052` o `052`, y filtra por rango de fechas, especialidad, profesional o box. **Historial** reúne las citas atendidas, canceladas y con inasistencia. Abre el detalle de la cita para registrar la llegada, la atención, la inasistencia o la cancelación según su estado.
-2. En **Confirmadas y llegadas**, selecciona el 17 de diciembre de 2026 en **Desde** y **Hasta** y filtra por Cardiología. Abre la cita de las 10:00 de **PAC-200**, indica el 17 de diciembre a las 08:55 y pulsa **Cancelar cita**.
-3. Al liberarse el cupo se abre **Gestión de cupos**. Pulsa **Cancelar** o Escape para dejar la oferta pendiente. La pestaña **★ Cupos disponibles** reúne todos los cupos pendientes de la sesión, incluso si hay filtros activos en la agenda. Pulsa **Ver ofertas** para retomar la llamada y revisa la prioridad y la fecha de ingreso de **PAC-022**. Registra el rechazo y después la aceptación de **PAC-014**. La nueva cita aparecerá confirmada en la agenda. La pestaña desaparece cuando se resuelve la última oferta.
-4. Cambia el perfil a **Jefa** para revisar los cupos liberados y recuperados, las causas de pérdida y los recordatorios. En el mismo panel, **Historial de ofertas** muestra cada paciente, la hora de la oferta y su respuesta. Puedes consultar sesiones anteriores sin cambiar las métricas de la sesión actual.
-5. Vuelve a **Secretaria** para continuar en la misma agenda. Para repetir el recorrido, elige **Reiniciar demo** junto al selector de perfil. Si registras la cancelación a las 09:30, el sistema la clasificará como tardía.
+1. En la barra superior elige **Secretaria**. La agenda abre en **Agendadas** el 16 de diciembre. Usa el calendario o las flechas para elegir un día del 16 al 18 de diciembre. **Hoy** vuelve al día 16 de la simulación. Las pestañas de citas conservan el día seleccionado y los filtros. Cambiar de día vuelve a la primera página. Reiniciar la demo restablece el día 16 y limpia la búsqueda. Busca por código de paciente, por ejemplo `PAC-052` o `052`, y filtra por especialidad, profesional o box. En Agenda y Lista de espera, **Limpiar filtros** borra la búsqueda y los filtros de la vista actual y vuelve a la primera página. La agenda conserva el día y la pestaña. **Historial** reúne las citas atendidas, canceladas y con inasistencia. Abre el detalle de la cita para registrar la llegada, la atención, la inasistencia o la cancelación según su estado.
+2. En **Confirmadas y llegadas**, elige el 17 de diciembre de 2026 en el calendario y filtra por Cardiología. Abre la cita de las 10:00 de **PAC-200**, indica el 17 de diciembre a las 08:55 y pulsa **Cancelar cita**.
+3. Al liberarse el cupo se abre **Gestión de cupos**. Pulsa **Cancelar** o Escape para dejar la oferta pendiente. La pestaña **★ Cupos disponibles** reúne todos los cupos pendientes de la sesión, incluso si hay filtros activos en la agenda. Pulsa **Ver ofertas** para retomar la llamada y revisa la prioridad y la fecha de ingreso de **PAC-022**. Registra el rechazo. El diálogo muestra solo la oferta vigente y reemplaza a **PAC-022** por **PAC-014**. Registra la aceptación de **PAC-014**. La nueva cita aparecerá confirmada en la agenda. La pestaña desaparece cuando se resuelve la última oferta.
+4. Cambia el perfil a **Jefa** para revisar los cupos liberados y recuperados, las causas de pérdida y los recordatorios. Alterna entre **Recordatorios prioritarios** e **Historial de ofertas** con un clic o las flechas del teclado. Los indicadores permanecen visibles en ambas pestañas. El historial muestra cada paciente, la hora de la oferta y su respuesta. Filtra los recordatorios por paciente, especialidad y fecha de cita. Busca ofertas por cita, paciente o respuesta y filtra por fecha de oferta y respuesta. Los calendarios son opcionales. Deja la fecha vacía para ver todos los días. **Limpiar filtros** afecta solo a la pestaña abierta. Cada pestaña conserva su propia página y muestra hasta siete registros. Al buscar, el historial vuelve a la primera página.
+5. Vuelve a **Secretaria** para continuar en la misma agenda. Desde cualquiera de los dos perfiles, **Reiniciar demo** solicita confirmación, conserva el perfil y restablece la agenda, las métricas, el historial visible y los filtros. Si registras la cancelación a las 09:30, el sistema la clasificará como tardía.
+
+## Reglas y criterios de aceptación
+
+| Regla | Comportamiento comprobable |
+| --- | --- |
+| R1 | Agendada → confirmada → llegó → atendida. Solo las dos primeras permiten cancelación o inasistencia. CA4 rechaza una inasistencia tras la atención. |
+| R2 | El cupo se libera con 60 minutos de anticipación o más. CA3 verifica que con 30 minutos no se ofrece. La inasistencia tampoco libera el cupo. |
+| R3 | Prioridad alta, media y baja, luego ingreso más antiguo y finalmente código de paciente. En CA1 encabeza PAC-022. |
+| R4 | Se exige el mismo centro y código de especialidad. Se descartan citas superpuestas, incluidas las atendidas. PAC-070 pertenece a otro centro y PAC-060 tiene otra cita a las 11:00. |
+| R5 | Cada oferta conserva paciente, hora y respuesta. En CA2 el rechazo de PAC-022 genera otra oferta a PAC-014 y se conservan ambas. Si no contesta, también se avanza. |
+| R6 | Antes de confirmar, la API comprueba que el box del centro esté disponible durante todo el intervalo. Los horarios contiguos son compatibles. |
+| R7 | Dos o más inasistencias en los últimos 90 días activan el indicador. En CA5, PAC-052 aparece con riesgo el 16 de diciembre por las faltas del 5 de octubre y 20 de noviembre. |
+
+La llegada puede registrarse antes del inicio. La atención exige que haya llegado el paciente y que se alcance la hora programada. Ningún cambio puede preceder a la creación ni al último evento de esa cita.
+
+La misma persona puede recibir ofertas para horas distintas que no se crucen. Rechazar o dejar sin respuesta una de ellas conserva las demás. Al aceptar, sale de la lista de ese centro y especialidad. El sistema registra como descartadas (`unavailable`) las otras ofertas pendientes de esa lista y las incompatibles por horario. Cada cupo afectado pasa al siguiente candidato si aún hay tiempo y personas elegibles.
+
+## Defensa técnica con 5.000 personas
+
+Ejecuta `node scripts/benchmark-waiting.mjs`. El programa genera 5.000 candidatos del mismo centro y especialidad, conserva las 153 citas y comprueba el orden completo con una clave independiente en 31 ejecuciones. En una medición local con Node 26.15.1 la mediana fue **1,70 ms**. Se mide solo el filtrado y ordenamiento en memoria. El tiempo depende del equipo y excluye Redis, la red, la verificación del resultado y la interfaz.
+
+La prioridad clínica y el desempate se mantienen. Para cada cupo se construye un conjunto de pacientes ya contactados u ocupados, se recorre la lista una vez y se ordenan los elegibles. Con A citas, F ofertas previas, N personas y K elegibles, el coste esperado es `O(A + F + N + K log K)` y el espacio adicional es `O(A + F + K)`.
+
+El almacenamiento actual lee la sesión completa. Para crecer, indexaría las solicitudes por centro, especialidad, prioridad, fecha de ingreso y paciente, y las citas por paciente e intervalo. Consultaría el primer candidato compatible y volvería a verificar paciente y box en la transacción de confirmación.
 
 ## Stack y decisiones
 
@@ -54,8 +82,8 @@ La paleta sigue las muestras visuales del sistema de diseño UC CHRISTUS compart
 | Morado con borde | Registrar rechazo o llamada sin respuesta | `#872899` |
 | Alerta con borde | Marcar inasistencia | `#A36C0C` |
 | Rojo con borde | Cancelar una cita | `#F13F3F` |
-| Gris con borde | Cancelar sin modificar la oferta o elegir hora | `#53565A` |
-| Transparente | Cerrar o restablecer fechas | `#53565A` |
+| Gris con borde | Cancelar sin modificar la oferta o limpiar filtros | `#53565A` |
+| Transparente | Cerrar | `#53565A` |
 
 Los tamaños `sm`, `md` y `lg` tienen alturas mínimas de 32, 40 y 48 px. Durante el guardado, el botón activado indica que la operación sigue en curso y el diálogo bloquea los envíos repetidos.
 
@@ -76,4 +104,8 @@ Importa esta carpeta como proyecto **Astro**. El comando de compilación en `ver
 
 El alcance se limita a datos ficticios y a elegir entre dos perfiles. Login real, llamadas, mensajes e integración con ficha clínica quedan fuera. El archivo local está pensado para el servidor de desarrollo y la demo sin conexión tiene su propia persistencia.
 
-Se usó Codex para implementar la interfaz, la API, las reglas y las pruebas. Se contrastaron las salidas con el JSON de aceptación y los CSV de origen. Se añadieron pruebas de transiciones, cruces de box, ofertas sin respuesta, ventana de 90 días, y concurrencia y persistencia de la API. También se recorrió la interfaz compilada en un DOM simulado. La integración con Upstash queda por verificar en el despliegue.
+Codex ayudó a implementar la interfaz, API, reglas y pruebas. Para validar los resultados se contrastaron los CSV y el JSON de aceptación con los datos de la demo. Se reprodujeron conflictos de horarios, ofertas simultáneas y cambios fuera de secuencia. Las pruebas cubren además la concurrencia, la persistencia y los límites de tiempo.
+
+- Ejecuta `node --test --test-isolation=none test/*.test.mjs` para ver los 26 casos individuales. En la revisión local pasaron los 26.
+- En Chromium se verificaron la vista previa con API local y la demo sin conexión en ancho móvil. El recorrido incluyó los tres días, filtros, la marca de riesgo, llegada anticipada, rechazo de atención prematura, atención al inicio y reinicio.
+- En el despliegue de `main` se verificaron lecturas y escrituras en Upstash Redis y la recuperación de una sesión anterior. Redis está conectado solo a Production. Los cambios de esta rama se probaron con almacenamiento local.

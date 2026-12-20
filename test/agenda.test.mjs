@@ -9,7 +9,7 @@ const data = read('../src/data/demo.json')
 const examples = read('./ejemplos.json')
 const original = (state, id) => state.agenda.find((row) => row.cita_id === id)
 
-test('CA1: orden de prioridad y antigüedad, sin ofrecer a otro centro', () => {
+test('CA1: order by priority and waiting time within the same center', () => {
   const state = initialState(data)
   const { CA1 } = examples
   const appointment = original(state, 'CIT-0068')
@@ -20,7 +20,7 @@ test('CA1: orden de prioridad y antigüedad, sin ofrecer a otro centro', () => {
   assert.ok(!eligible.includes('PAC-070'))
 })
 
-test('CA2: el rechazo registra y ofrece al siguiente, y aceptar conserva la cita original', () => {
+test('CA2: record rejection, advance the queue and preserve the original appointment on acceptance', () => {
   const state = initialState(data)
   const id = 'CIT-0068'
   assert.equal(cancel(state, id, '2026-12-17 08:55'), true)
@@ -39,7 +39,7 @@ test('CA2: el rechazo registra y ofrece al siguiente, y aceptar conserva la cita
   assert.equal(state.events.length, 5)
 })
 
-test('CA3: una cancelación a 30 minutos no genera ofertas; a 60 minutos sí', () => {
+test('CA3: release a slot with 60 minutes of notice but not with 30', () => {
   const state = initialState(data)
   assert.equal(cancel(state, 'CIT-0068', examples.CA3.cancelada_en), true)
   assert.equal(state.recoveries['CIT-0068'].offers.length > 0, examples.CA3.esperado_cupo_liberado)
@@ -48,7 +48,7 @@ test('CA3: una cancelación a 30 minutos no genera ofertas; a 60 minutos sí', (
   assert.equal(boundary.recoveries['CIT-0068'].status, 'open')
 })
 
-test('CA4: una cita atendida no puede pasar a no asistió', () => {
+test('CA4: prevent marking an attended appointment as a no-show', () => {
   const state = initialState(data)
   const appointment = state.agenda.find((row) => row.estado === examples.CA4.estado_actual)
   assert.equal(transition(state, appointment.cita_id, examples.CA4.intento, '2026-12-17 12:00'), false)
@@ -56,7 +56,7 @@ test('CA4: una cita atendida no puede pasar a no asistió', () => {
   assert.deepEqual(state.events, [])
 })
 
-test('CA5: dos inasistencias en 90 días activan la alerta de riesgo', () => {
+test('CA5/R7: flag two no-shows within 90 days', () => {
   const item = examples.CA5
   assert.equal(risk(data.historial_asistencia, item.paciente_id, item.fecha_referencia), item.esperado_riesgo_inasistencia)
   assert.equal(risk(data.historial_asistencia, 'sin-historial', item.fecha_referencia), false)
@@ -71,7 +71,7 @@ test('CA5: dos inasistencias en 90 días activan la alerta de riesgo', () => {
   ], 'p', '2026-12-31'), false)
 })
 
-test('Dermatología omite a la persona con otra cita en el mismo horario', () => {
+test('R4: skip the dermatology candidate with a conflicting appointment', () => {
   const expectation = examples.ejemplos_adicionales_con_los_archivos.cupo_dermatologia
   const state = initialState(data)
   const appointment = original(state, expectation.cita_id)
@@ -80,7 +80,7 @@ test('Dermatología omite a la persona con otra cita en el mismo horario', () =>
   assert.ok(!eligible.some((row) => row.paciente_id === 'PAC-060'))
 })
 
-test('R1/R2: respeta la secuencia, y no asistió no libera el cupo', () => {
+test('R1/R2: enforce transitions and keep no-show slots closed', () => {
   const state = initialState(data)
   const id = 'CIT-0049'
   const at = '2026-12-16 14:30'
@@ -95,7 +95,7 @@ test('R1/R2: respeta la secuencia, y no asistió no libera el cupo', () => {
   assert.equal(transition(state, id, 'cancelada', at), false)
 })
 
-test('R5/R6: registra una llamada sin respuesta y protege el box frente a cruces', () => {
+test('R5/R6: record unanswered calls and prevent room conflicts', () => {
   const state = initialState(data)
   const id = 'CIT-0068'
   assert.equal(cancel(state, id, '2026-12-17 08:55'), true)
@@ -110,7 +110,7 @@ test('R5/R6: registra una llamada sin respuesta y protege el box frente a cruces
   assert.equal(original(state, id + '-R'), undefined)
 })
 
-test('La inasistencia usa el término de la cita si la hora inicial de la demo es anterior', () => {
+test('R2: default to the appointment end for a no-show when the demo starts early', () => {
   for (const status of ['agendada', 'confirmada']) {
     const state = initialState(data)
     const row = original(state, 'CIT-0049')
@@ -125,7 +125,7 @@ test('La inasistencia usa el término de la cita si la hora inicial de la demo e
   }
 })
 
-test('Gestión muestra solo ofertas abiertas y conserva el historial tras aceptar', () => {
+test('R5: show only open offers and preserve history after acceptance', () => {
   const state = initialState(data)
   const read = agendaReader(data)
   const view = () => read(state)(parseQuery(new URLSearchParams()))
@@ -145,7 +145,7 @@ test('Gestión muestra solo ofertas abiertas y conserva el historial tras acepta
   assert.equal(original(state, id + '-R').estado, 'confirmada')
 })
 
-test('Dos cupos simultáneos ofrecen a pacientes distintos y respetan el orden al rechazar', () => {
+test('R3/R4: offer simultaneous slots to different patients and respect priority after rejection', () => {
   const state = initialState(data)
   const at = '2026-12-17 08:50'
   const first = 'CIT-0068'
@@ -161,7 +161,7 @@ test('Dos cupos simultáneos ofrecen a pacientes distintos y respetan el orden a
   assert.ok(respond(state, first, 'accepted', at))
 })
 
-test('La atención no puede preceder a la llegada y admite el mismo minuto', () => {
+test('R1: allow attendance at arrival time but never before it', () => {
   const state = initialState(data)
   const id = 'CIT-0068'
   const at = '2026-12-17 10:05'
@@ -172,7 +172,7 @@ test('La atención no puede preceder a la llegada y admite el mismo minuto', () 
   assert.ok(transition(state, id, 'atendida', at))
 })
 
-test('Un reemplazo solo admite cambios desde su aceptación y conserva la hora de cada cambio', () => {
+test('R1: enforce chronological changes from replacement acceptance onward', () => {
   const state = initialState(data)
   const id = 'CIT-0068'
   const at = '2026-12-17 08:55'
@@ -187,7 +187,7 @@ test('Un reemplazo solo admite cambios desde su aceptación y conserva la hora d
   assert.equal(cancel(state, id + '-R-R', reference), false)
 })
 
-test('Aceptar en una sesión antigua descarta la oferta duplicada y avanza la lista', () => {
+test('R5: discard duplicate legacy offers and advance the queue on acceptance', () => {
   const state = initialState(data)
   const at = '2026-12-17 08:50'
   assert.ok(cancel(state, 'CIT-0068', at))
@@ -199,4 +199,74 @@ test('Aceptar en una sesión antigua descarta la oferta duplicada y avanza la li
     ['PAC-022', 'unavailable'], ['PAC-014', 'pending'],
   ])
   assert.equal(other.offers[1].at, '2026-12-17 08:55')
+})
+
+test('R4: allow early arrival for PAC-060 but prevent early attendance and overlapping offers', () => {
+  const state = initialState(data)
+  const id = 'CIT-0086'
+  assert.ok(transition(state, id, 'llego', '2026-12-17 09:30'))
+  const before = structuredClone(state)
+  assert.equal(transition(state, id, 'atendida', '2026-12-17 10:59'), false)
+  assert.deepEqual(state, before)
+  assert.ok(cancel(state, 'CIT-0088', '2026-12-17 09:40'))
+  assert.equal(state.recoveries['CIT-0088'].offers[0].paciente_id, 'PAC-061')
+  assert.ok(transition(state, id, 'atendida', '2026-12-17 11:00'))
+})
+
+test('R4: recorded attendance blocks partial overlaps but allows adjacent appointments', () => {
+  const state = initialState(data)
+  const other = original(state, 'CIT-0086')
+  other.estado = 'atendida'
+  other.duracion_min = 45
+  const slot = original(state, 'CIT-0088')
+  const eligible = () => candidates(state, slot).some(row => row.paciente_id === 'PAC-060')
+  assert.equal(eligible(), false)
+  slot.fecha_hora = '2026-12-17 11:44'
+  assert.equal(eligible(), false)
+  slot.fecha_hora = '2026-12-17 11:45'
+  assert.equal(eligible(), true)
+})
+
+test('R3/R5: accepting one slot withdraws the other offer and advances its queue', () => {
+  const state = initialState(data)
+  const at = '2026-12-17 08:30'
+  const replyAt = '2026-12-17 08:45'
+  for (const id of ['CIT-0068', 'CIT-0084']) {
+    assert.ok(cancel(state, id, at))
+    assert.equal(state.recoveries[id].offers[0].paciente_id, 'PAC-022')
+  }
+  assert.ok(respond(state, 'CIT-0084', 'accepted', replyAt))
+  const { offers } = state.recoveries['CIT-0068']
+  assert.deepEqual(offers.map(row => [row.paciente_id, row.reply, row.at]), [
+    ['PAC-022', 'unavailable', at], ['PAC-014', 'pending', replyAt],
+  ])
+  assert.equal(offers[0].respondedAt, replyAt)
+  assert.equal(original(state, 'CIT-0084-R').paciente_id, 'PAC-022')
+  assert.ok(respond(state, 'CIT-0068', 'accepted', replyAt))
+  assert.equal(original(state, 'CIT-0068-R').paciente_id, 'PAC-014')
+})
+
+test('R5: rejecting or missing a call preserves the independent offer', () => {
+  for (const reply of ['rejected', 'unanswered']) {
+    const state = initialState(data)
+    for (const id of ['CIT-0068', 'CIT-0084']) assert.ok(cancel(state, id, reference))
+    assert.ok(respond(state, 'CIT-0068', reply))
+    assert.equal(state.recoveries['CIT-0068'].offers[1].paciente_id, 'PAC-014')
+    assert.ok(respond(state, 'CIT-0084', 'accepted'))
+    assert.equal(original(state, 'CIT-0084-R').paciente_id, 'PAC-022')
+  }
+})
+
+test('Daily agenda filters leave pending offers and management metrics global', () => {
+  const state = initialState(data)
+  assert.ok(cancel(state, 'CIT-0068', '2026-12-17 08:55'))
+  const query = agendaReader(data)(state)
+  const all = query(parseQuery(new URLSearchParams()))
+  for (const group of ['scheduled', 'confirmed', 'history']) {
+    const day = '2026-12-16'
+    const view = query(parseQuery(new URLSearchParams({ desde: day, hasta: day, group })))
+    assert.ok(view.state.agenda.every(row => row.fecha_hora.startsWith(day)))
+    assert.deepEqual(view.slots.map(row => row.cita_id), ['CIT-0068'])
+    assert.deepEqual(view.report, all.report)
+  }
 })

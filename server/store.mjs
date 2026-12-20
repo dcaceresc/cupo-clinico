@@ -42,7 +42,7 @@ export function redisStore(url, token) {
       signal: AbortSignal.timeout(5_000),
     })
     const body = await response.json()
-    if (!response.ok || body.error) throw new Error('El almacenamiento remoto no está disponible.')
+    if (!response.ok || body.error) throw new Error('Remote storage is unavailable.')
     return body.result
   }
   const writeIfCurrent = `
