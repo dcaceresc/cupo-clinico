@@ -138,6 +138,14 @@ El almacenamiento actual lee la sesión completa. Para crecer, indexaría las so
 - La alerta de riesgo usa la fecha de referencia fija y la ventana inclusiva de 90 días del historial, con un mínimo de dos inasistencias.
 - El paquete asigna todas las citas de la agenda a CEN-01. Se preservan los códigos de la Norma Técnica N°231 presentes en los datos. El panel diferencia las cancelaciones ya incluidas en los archivos porque no traen una hora de cancelación.
 
+### API REST v1
+
+Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. La interfaz conserva `/api/agenda`. Puedes consultar `GET /api/v1/session` en Scalar en `/docs/` o pasando el mismo `workspace` que devuelve la primera escritura en la API anterior.
+
+Sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. La ruta devuelve solo metadatos, aunque el repositorio todavía lee el estado de la sesión completa.
+
+El middleware valida con Zod que el identificador sea un único UUID v4 en minúsculas. La API v1 devuelve `data` en caso de éxito y `error.code` junto con `error.message` en caso de error. Las respuestas usan `Cache-Control: no-store`. La ruta anterior conserva su formato.
+
 ### Recorrido de una operación de agenda
 
 La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o ejecutar la demo autónoma. Los informes de jefatura, la paginación visual y el almacenamiento de la sesión del navegador están en `src/lib/dashboard/`.
@@ -193,7 +201,7 @@ Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. 
 
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.ts` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. En modo `legacy` la API usa Redis para persistir y actualizar atómicamente cada sesión.
+Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y el adaptador de Astro para Vercel genera `.vercel/output/` cuando está definida la variable `VERCEL`. El adaptador local de Node genera `dist/client/` y `dist/server/` para `pnpm preview`. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. En modo `legacy` la API usa Redis para persistir y actualizar atómicamente cada sesión.
 
 ## Fuera de alcance y validación
 

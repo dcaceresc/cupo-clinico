@@ -7,7 +7,7 @@
     "dev": "astro dev",
     "check": "astro check && tsc --noEmit",
     "build": "astro build",
-    "preview": "vite preview --config server/preview.ts",
+    "preview": "astro preview",
     "test": "node --test --test-reporter=spec test/*.test.ts",
     "build:offline": "astro build && node scripts/offline.ts",
     "db:up": "docker compose --env-file .env.db up -d --wait",
@@ -29,6 +29,8 @@
     "pnpm": ">=12.29.0 <13"
   },
   "dependencies": {
+    "@astrojs/node": "11.2.1",
+    "@astrojs/vercel": "12.0.2",
     "@neon/config": "^1.18.1",
     "@neon/env": "^2.1.30",
     "@scalar/api-reference": "^1.88.2",

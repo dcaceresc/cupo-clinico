@@ -1,5 +1,10 @@
+import node from '@astrojs/node'
+import vercel from '@astrojs/vercel'
 import tailwindcss from '@tailwindcss/vite'
 import { defineConfig } from 'astro/config'
-import agendaApi from './server/vite.ts'
 
-export default defineConfig({ output: 'static', vite: { plugins: [tailwindcss(), agendaApi] } })
+export default defineConfig({
+  output: 'static',
+  adapter: process.env.VERCEL ? vercel() : node({ mode: 'standalone' }),
+  vite: { plugins: [tailwindcss()] },
+})

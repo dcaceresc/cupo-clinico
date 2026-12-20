@@ -2,6 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "astro",
   "installCommand": "env -u npm_config_cache_dir -u NPM_CONFIG_CACHE_DIR npx --yes pnpm@12.29.0 install --frozen-lockfile",
-  "buildCommand": "env -u npm_config_cache_dir -u NPM_CONFIG_CACHE_DIR npm run build",
-  "outputDirectory": "dist"
+  "buildCommand": "env -u npm_config_cache_dir -u NPM_CONFIG_CACHE_DIR npm run build"
 }
