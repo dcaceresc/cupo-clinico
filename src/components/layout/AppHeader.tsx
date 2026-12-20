@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
+import type { DashboardController } from '../../lib/dashboard/controller.ts'
 import logo from '../../assets/uc-christus.svg?raw'
 import { Clock } from '../simulation/Clock.tsx'
-import { Button, IconButton } from '../ui/Button.tsx'
+import { Button, IconButton, preventButtonRestore } from '../ui/Button.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
 interface Props {
@@ -9,12 +10,13 @@ interface Props {
   ready: boolean
   busy: boolean
   manager: boolean
+  profileIntent?: ReturnType<DashboardController['intent']>
   onProfile: (manager: boolean) => void
   onClock: () => void
   onReset: () => void
 }
 
-export function AppHeader({ time, ready, busy, manager, onProfile, onClock, onReset }: Props) {
+export function AppHeader({ time, ready, busy, manager, profileIntent, onProfile, onClock, onReset }: Props) {
   const [dark, setDark] = useState(false)
   useEffect(() => setDark(document.documentElement.dataset.theme === 'dark'), [])
   function toggle() {
@@ -36,6 +38,7 @@ export function AppHeader({ time, ready, busy, manager, onProfile, onClock, onRe
         <div className="profile-controls">
           <button
             id="simulation-clock"
+            {...preventButtonRestore}
             className="btn btn-secondary-outline tabular-nums"
             aria-haspopup="dialog"
             title="Configurar simulación"
@@ -50,6 +53,7 @@ export function AppHeader({ time, ready, busy, manager, onProfile, onClock, onRe
           <label className="select-field">
             <span className="max-[26rem]:sr-only">Perfil</span>
             <select
+              {...profileIntent}
               id="profile"
               disabled={busy}
               value={manager ? 'jefa' : 'secretaria'}

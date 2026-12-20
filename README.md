@@ -4,6 +4,8 @@ Agenda ambulatoria para el desafío «No-show, cupos que no se pierden». El con
 
 [Probar la demo publicada](https://cupo-clinico.vercel.app/) · [Documentación interactiva de la API](https://cupo-clinico.vercel.app/docs/)
 
+[Cómo funciona el sistema, desde la pantalla hasta PostgreSQL](docs/system-flow.md)
+
 La URL pública corresponde a la rama `main`. Para revisar cambios de otra rama, ejecuta esa versión localmente.
 
 ## Ejecutar
@@ -24,6 +26,12 @@ Para usar la aplicación, prepara [PostgreSQL local](#postgresql-local) y ejecut
 Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 
 ## Calidad y pruebas
+
+En una instalación nueva, `pnpm install --frozen-lockfile` activa Husky en el repositorio local. Si ya tenías las dependencias instaladas y el hook no se activa, ejecuta `pnpm run prepare`.
+
+En cada commit, `lint-staged` ejecuta Prettier y después ESLint sobre los archivos preparados con `git add`. Incluye los archivos `.ts` de la raíz y los `.ts`, `.tsx` y `.astro` de `server/`, `scripts/`, `src/` y `test/`.
+
+El formato se incorpora al commit automáticamente. Si ESLint detecta errores o advertencias, corrige los archivos indicados, vuelve a prepararlos y repite el commit. Para ejecutar el control manualmente usa `pnpm exec lint-staged`. GitHub Actions mantiene las comprobaciones completas del proyecto.
 
 Usa `pnpm lint` y `pnpm run format:check` para validar el código. `pnpm run format` aplica Prettier a TypeScript, TSX y Astro. Las pruebas de React se ejecutan con `pnpm test:components`.
 
@@ -148,6 +156,10 @@ La prioridad clínica y el desempate se mantienen. Para cada cupo se construye u
 
 La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL y recorre 50 páginas de 100 entradas. Contrasta la secuencia completa con un orden independiente por prioridad, antigüedad y código de paciente. Cada prueba elimina sus propios datos al terminar.
 
+Para comparar la navegación por cursor con los saltos por número de página, ejecuta `pnpm test:db` y luego `pnpm benchmark:pagination` en `cupo_test`. Consulta [los resultados con hasta 100.000 entradas](docs/performance.md#paginación-de-la-lista-de-espera).
+
+En bases existentes, aplica la migración `0002_waiting_page` con `pnpm db:migrate` en desarrollo local o `pnpm neon:migrate` con la conexión directa de tu rama de pruebas `cupo-pr`. El índice sigue el orden clínico de la lista.
+
 ## Stack y decisiones
 
 - Astro, React, TanStack Query, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
@@ -162,7 +174,7 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 
 Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. React usa `/api/v1/` en todas las vistas. La ruta `/api/agenda` se retiró. [Scalar](http://localhost:4321/docs/) y [OpenAPI](public/openapi.json) documentan las 15 consultas y 9 operaciones de escritura.
 
-Al consultar `GET /api/v1/session` sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, las reglas de la agenda procesan la sesión completa y se vuelve a leer la proyección en una transacción nueva.
+Al consultar `GET /api/v1/session` sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, el servidor procesa únicamente las citas y ofertas vencidas, actualiza el día cuando corresponde y repite la consulta de la vista.
 
 Las otras consultas GET devuelven `data` junto a `meta.version` y `meta.serverNow`. Las colecciones contienen `data.items` y `data.pagination` con `total`, `page` y `limit`. La primera página es 1. El tamaño predeterminado es 20 y el máximo 100. Una página superior a la última devuelve la última disponible. Cada consulta de PostgreSQL usa la misma instantánea para la versión, el recuento y las filas.
 
@@ -197,19 +209,19 @@ En todas las demás escrituras añade `?workspace=<uuid>` a la URL y usa el últ
 | `POST slots/{id}/offers` | `version` |
 | `POST offers/{id}/response` | `version` y `reply` con `accepted`, `rejected` o `unanswered` |
 
-Para reproducir la reasignación de Cardiología desde una sesión nueva, configura el reloj en `2026-12-17 08:55` y cancela `CIT-0068`. La primera oferta se registra al cancelar. Usa el valor completo de `data.offer.id` para rechazar la oferta de PAC-022 y aceptar la siguiente de PAC-014. Comprueba `data.replacement` y consulta `GET /api/v1/offers?workspace=<uuid>&appointment=CIT-0068` para revisar el historial.
+Para reproducir la reasignación de Cardiología desde una sesión nueva, configura el reloj en `2026-12-17 08:55` y cancela `CIT-0068`. La primera oferta se registra al cancelar. Los campos opcionales `pendingOffer` y `clockView` permiten mostrar el paciente y el contador al confirmar la escritura, y la agenda se refresca en segundo plano si faltan filas. Usa el valor completo de `data.offer.id` para rechazar la oferta de PAC-022 y aceptar la siguiente de PAC-014. Comprueba `data.replacement` y consulta `GET /api/v1/offers?workspace=<uuid>&appointment=CIT-0068` para revisar el historial.
 
 Pedir la oferta de un cupo con oferta pendiente devuelve la vigente. Si se agotaron los candidatos y el cupo aún no empezó, la solicitud vuelve a evaluar la disponibilidad. Una oferta respondida no se puede reutilizar para responder en nombre de otra persona.
 
-Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repetido, una versión obsoleta o una respuesta reemplazada devuelven 409. Consulta la sesión y el recurso afectado antes de volver a actuar. Una transición fuera de horario devuelve 422. Los cierres automáticos pendientes pueden guardarse aunque se rechace la acción. En PostgreSQL, la actualización condicional de la versión, las citas, el reloj, la espera, las recuperaciones, las ofertas y los eventos forman una sola transacción.
+Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repetido, una versión obsoleta o una respuesta reemplazada devuelven 409. Consulta la sesión y el recurso afectado antes de volver a actuar. Una transición fuera de horario devuelve 422. Los cierres automáticos pendientes pueden guardarse aunque se rechace la acción. En PostgreSQL, el bloqueo de la sesión, la comprobación de versión, las citas, el reloj, la espera, las recuperaciones, las ofertas y los eventos forman una sola transacción.
 
 ### Carga por vista y caché
 
-Al [cancelar una cita](docs/screenshots/cancellation-loading.png), el detalle mantiene visibles el paciente y el horario mientras el servidor procesa el cambio. Si se libera el cupo, el diálogo de [gestión de cupos](docs/screenshots/offer-loading.png) muestra el estado de carga hasta recibir la oferta. Las acciones vuelven a estar disponibles al terminar la operación. Los indicadores respetan la preferencia de movimiento reducido.
+Al [cancelar una cita](docs/screenshots/cancellation-loading.png), el detalle mantiene visibles el paciente y el horario mientras el servidor procesa el cambio. El diálogo de [gestión de cupos](docs/screenshots/offer-loading.png) muestra el estado de carga solo si falta información de la oferta. Las acciones vuelven a estar disponibles al terminar la operación. Los indicadores respetan la preferencia de movimiento reducido.
 
-La primera visita consulta la sesión y el reloj. Con el día simulado resuelto, pide la página de citas y los catálogos de especialidades, profesionales y boxes. La lista de espera solicita su página y los centros al abrirla. El detalle de cita consulta la ficha y sus eventos. Jefatura solicita indicadores y recordatorios, y carga el historial al seleccionar su pestaña.
+La primera visita consulta la sesión y el reloj. Con el día simulado resuelto, pide la página de citas y los catálogos de especialidades, profesionales y boxes. Tras 150 ms de puntero o foco se pueden [anticipar lecturas de navegación](docs/system-flow.md#precarga-al-navegar), incluida la página de espera y sus centros. El detalle reutiliza la fila de la agenda cuando su versión coincide. En línea, el historial se precarga al mantener el cursor o el foco sobre el botón de detalle. Si hay un único cupo disponible tras cancelar, la pestaña de cupos reutiliza la oferta recibida. Jefatura solicita indicadores y recordatorios, y carga el historial al seleccionar su pestaña.
 
-React difiere las vistas secundarias con `React.lazy`. TanStack Query separa la caché en memoria por sesión, recurso y parámetros, comparte peticiones simultáneas y cancela los fetch obsoletos. Los resultados de agenda, espera, cupos, indicadores y recordatorios se mantienen frescos 30 segundos. Los eventos y ofertas duran un minuto, los profesionales, centros y boxes una hora, y las especialidades un día. El detalle y el reloj se consultan bajo demanda. Al escribir se invalidan los recursos afectados. Una sesión nueva limpia la caché.
+React difiere las vistas secundarias con `React.lazy`. TanStack Query separa la caché en memoria por sesión, recurso y parámetros, comparte peticiones simultáneas y cancela los fetch obsoletos. Los resultados de agenda, espera, cupos, indicadores y recordatorios se mantienen frescos 30 segundos. Los eventos y ofertas duran un minuto, los profesionales, centros y boxes una hora, y las especialidades un día. La ficha se conserva vigente cinco segundos. El reloj se sincroniza bajo demanda. Al escribir se invalidan los recursos afectados y se reutilizan el estado, el reloj y los eventos que devuelva el servidor. El reinicio limpia la caché. Consulta [cómo medir cada solicitud](docs/performance.md#medir-una-solicitud-en-desarrollo).
 
 ### Recorrido de una operación de agenda
 
@@ -219,14 +231,18 @@ La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o eje
 | --- | --- |
 | `server/agenda-api.ts` | Seleccionar la conexión PostgreSQL del entorno e inicializar el servicio. |
 | `server/api/` | Validar las solicitudes de la API v1 y traducir los resultados a respuestas HTTP. |
-| `server/services/agenda-service.ts` | Coordinar la lectura de la sesión, el control de versión, los vencimientos y el guardado. |
-| `server/repositories/` | Consultar las proyecciones SQL y comprobar la revisión de la sesión al guardar. |
+| `server/services/postgres-agenda.ts` | Coordinar la transacción, la comprobación de versión y el guardado. |
+| `server/services/appointment-actions.ts` | Preparar el estado de cada cita, aplicar las reglas compartidas y reunir los cambios de los cierres y las reasignaciones. |
+| `server/services/resource-service.ts` | Solicitar el recurso y gestionar la repetición de la lectura si el reloj requiere cierres. |
+| `server/repositories/` | Consultar los datos de cada operación y guardar sus efectos por lotes. |
 | `src/lib/agenda.ts` y `src/lib/simulation-time.ts` | Aplicar R1–R7 y calcular los límites temporales con el instante recibido. |
 | `src/lib/agenda-query.ts` | Preparar el índice, los filtros, la paginación y los datos del informe. |
 
-Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
+La primera escritura copia las citas y la espera dentro de PostgreSQL. En una sesión existente, confirmar una cita sin vencimientos pendientes solo transfiere al servidor la versión, los datos de sincronización y la cita con sus antecedentes. La selección de candidatos usa un límite de una persona por cupo. Consulta [las mediciones de escritura](docs/performance.md#escrituras-en-postgresql).
 
-Para probar el servicio sin HTTP ni PostgreSQL, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
+Los 15 recursos de lectura obtienen sus datos, la versión y el reloj en una sola sentencia por intento. Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
+
+Para probar el comportamiento de referencia sin HTTP ni PostgreSQL, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
 
 ## Identidad visual
 

@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import data from '../src/data/demo.json' with { type: 'json' }
 import { writeResource } from '../server/api/mutations.ts'
-import { memoryRepository } from './memory-repository.ts'
-import { createAgendaService } from '../server/services/agenda-service.ts'
+import { createAgendaService, memoryRepository } from './memory-repository.ts'
 
 const id = 'CIT-0068'
 const base = 'http://localhost/api/v1/'
@@ -22,7 +21,7 @@ function fixture(template = data) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
-    return writeResource(request, reset ? null : workspace, operation, target, async () => service)
+    return writeResource(request, reset ? null : workspace, operation, target, () => service)
   }
   async function ok(operation: Operation, body: object, target = id) {
     const response = await write(operation, body, target)
@@ -134,7 +133,7 @@ test('CA1/CA2/R5: pin replies to the offered patient and never repeat an offer o
 
 test('R1: reject malformed writes before accessing storage', async () => {
   const key = randomUUID()
-  const unavailable = async (): Promise<never> => {
+  const unavailable = (): never => {
     throw new Error('Unexpected database access')
   }
   for (const [method, type, body, status] of [

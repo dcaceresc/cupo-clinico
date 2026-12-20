@@ -1,16 +1,19 @@
+import { measureWrites } from './benchmark-writes.ts'
 import assert from 'node:assert/strict'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { readResource } from '../server/api/resources.ts'
 import { connectLocal } from '../server/db/local.ts'
 import { migrateDatabase } from '../server/db/migrate.ts'
 import { seedDemo } from '../server/db/seed.ts'
-import { postgresService } from '../server/postgres-api.ts'
+import { postgresAgenda } from '../server/services/postgres-agenda.ts'
 import { resourceReader } from '../server/services/resource-service.ts'
 import type { Resource } from '../src/lib/agenda-query.ts'
 import { waitingFixture } from './waiting-fixture.ts'
 
 const connection = connectLocal('test')
 let statements = 0
+let returned = 0
+connection.db.$client.on('connect', client => client.connection.on('dataRow', () => returned++))
 const db = drizzle(connection.db.$client, {
   logger: {
     logQuery() {
@@ -20,8 +23,8 @@ const db = drizzle(connection.db.$client, {
 })
 
 async function benchmark(key: string) {
-  const service = await postgresService(db)
-  const read = resourceReader({ database: () => db, service: async () => service, now: Date.now })
+  const service = postgresAgenda(db)
+  const read = resourceReader({ database: () => db, service: () => service, now: Date.now })
   async function get(resource: Resource, params = '') {
     const request = new Request('http://localhost/api/v1/' + resource + '?workspace=' + key + params)
     const response = await readResource(request, key, resource, undefined, read)
@@ -80,6 +83,7 @@ try {
   console.log(rows[0].version)
   await migrateDatabase(db)
   await seedDemo(db)
+  await measureWrites(db, () => ({ statements, rows: returned }))
   const { key, cleanup } = await waitingFixture(db)
   try {
     await benchmark(key)

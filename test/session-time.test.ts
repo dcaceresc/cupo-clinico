@@ -1,5 +1,4 @@
-import { memoryRepository } from './memory-repository.ts'
-import { createAgendaService } from '../server/services/agenda-service.ts'
+import { createAgendaService, memoryRepository } from './memory-repository.ts'
 import type { AgendaState, AgendaMutation } from '../src/lib/agenda-types.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'

@@ -151,6 +151,14 @@ export const waitingList = pgTable(
   },
   table => [
     primaryKey({ columns: [table.sessionId, table.centerId, table.specialtyCode, table.patientId] }),
+    index('waiting_page_idx').on(
+      table.sessionId,
+      table.priority,
+      table.entered,
+      table.patientId,
+      table.centerId,
+      table.specialtyCode,
+    ),
     index('waiting_candidates_idx').on(
       table.sessionId,
       table.centerId,

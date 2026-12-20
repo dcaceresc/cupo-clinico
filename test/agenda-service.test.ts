@@ -1,9 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import data from '../src/data/demo.json' with { type: 'json' }
-import { memoryRepository } from './memory-repository.ts'
+import { createAgendaService, memoryRepository } from './memory-repository.ts'
 import { offlineSession } from '../src/lib/offline-session.ts'
-import { createAgendaService } from '../server/services/agenda-service.ts'
 
 const workspace = 'example'
 const appointment = 'CIT-0068'

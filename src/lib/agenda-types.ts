@@ -8,6 +8,13 @@ export type Priority = 'Alta' | 'Media' | 'Baja'
 export type Appointment = DemoData['agenda'][number] & { estado: Status }
 export type WaitingEntry = DemoData['lista_espera'][number] & { prioridad: Priority }
 export type Clock = { at: string; startedAt: number; day?: string }
+export interface ClockView {
+  clock: Clock | null
+  simulatedAt: string
+  nextCloseAt: string | null
+  pendingCount: number
+}
+
 export type Reply = 'accepted' | 'rejected' | 'unanswered'
 
 export interface Offer {

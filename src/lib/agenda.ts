@@ -157,6 +157,10 @@ function offerNext(state: AgendaState, appointment: Appointment, recovery: Recov
   return true
 }
 
+export function canRecover(appointment: Appointment, at: string) {
+  return stamp(appointment.fecha_hora) - stamp(at) >= 60 * minute
+}
+
 export function cancel(state: AgendaState, id: string, at: string) {
   const appointment = state.agenda.find(row => row.cita_id === id)
   if (!appointment || !routes[appointment.estado]?.includes('cancelada') || state.recoveries[id]) return false
@@ -164,14 +168,14 @@ export function cancel(state: AgendaState, id: string, at: string) {
   if (!validTime(at) || at < earliestAction(state, appointment) || !closeAt || at >= closeAt) return false
   appointment.estado = 'cancelada'
   event(state, appointment, at, 'Cita cancelada', appointment.paciente_id)
-  const eligible = stamp(appointment.fecha_hora) - stamp(at) >= 60 * minute
+  const eligible = canRecover(appointment, at)
   const recovery: Recovery = { status: eligible ? 'open' : 'late', offers: [], at }
   state.recoveries[id] = recovery
   if (eligible) offerNext(state, appointment, recovery, at)
   return true
 }
 
-function discardOffer(state: AgendaState, appointment: Appointment, recovery: Recovery, at: string) {
+export function discardOffer(state: AgendaState, appointment: Appointment, recovery: Recovery, at: string) {
   const offer = recovery.offers.at(-1)
   if (!offer) return
   Object.assign(offer, { reply: 'unavailable', respondedAt: at, answeredBy: actor })
@@ -258,13 +262,34 @@ function recordStatus(state: AgendaState, appointment: Appointment, next: NextSt
   return true
 }
 
-export function configureClock(state: AgendaState, at: unknown, now: number) {
-  if (!validTime(at) || at.length !== 16 || at > lastMinute) return false
-  const current = state.clock && simulatedTime(state.clock, now).slice(0, 16)
-  if ((current && at < current) || state.events.some(item => item.at.slice(0, 16) > at)) return false
+export function clockSetting(clock: AgendaState['clock'], at: unknown, now: number, latest?: string) {
+  if (!validTime(at) || at.length !== 16 || at > lastMinute) return
+  const current = clock && simulatedTime(clock, now).slice(0, 16)
+  if ((current && at < current) || (latest && latest.slice(0, 16) > at)) return
   // Volver a aceptar el minuto actual no debe devolver el reloj al segundo cero.
-  if (at !== current) state.clock = { at, startedAt: now }
+  return at === current ? clock : { at, startedAt: now }
+}
+
+export function configureClock(state: AgendaState, at: unknown, now: number) {
+  const latest = state.events.reduce((time, item) => (item.at > time ? item.at : time), '')
+  const setting = clockSetting(state.clock, at, now, latest)
+  if (!setting) return false
+  state.clock = setting
   return advanceClock(state, now)
+}
+
+export function closeAppointment(state: AgendaState, row: Appointment, at: string) {
+  if (state.recoveries[row.cita_id]?.status === 'open' && row.fecha_hora <= at) {
+    discardOffer(state, row, state.recoveries[row.cita_id], row.fecha_hora)
+  }
+  const closeAt = automaticCloseTime(row)
+  if (!closeAt || closeAt > at) return
+  if (row.estado === 'agendada') {
+    row.estado = 'cancelada'
+    event(state, row, closeAt, 'Cita cancelada por falta de confirmación', row.paciente_id)
+  } else if (row.estado === 'confirmada') {
+    recordStatus(state, row, 'no_asistio', closeAt)
+  }
 }
 
 export function advanceClock(state: AgendaState, now: number) {
@@ -272,17 +297,7 @@ export function advanceClock(state: AgendaState, now: number) {
   const at = simulatedTime(state.clock, now).slice(0, 16)
   const day = at.slice(0, 10)
   for (const row of state.agenda) {
-    if (state.recoveries[row.cita_id]?.status === 'open' && row.fecha_hora <= at) {
-      discardOffer(state, row, state.recoveries[row.cita_id], row.fecha_hora)
-    }
-    const closeAt = automaticCloseTime(row)
-    if (!closeAt || closeAt > at) continue
-    if (row.estado === 'agendada') {
-      row.estado = 'cancelada'
-      event(state, row, closeAt, 'Cita cancelada por falta de confirmación', row.paciente_id)
-    } else if (row.estado === 'confirmada') {
-      recordStatus(state, row, 'no_asistio', closeAt)
-    }
+    closeAppointment(state, row, at)
   }
   state.clock.day = day
   return true

@@ -1,53 +1,11 @@
-import { QueryClient, queryOptions } from '@tanstack/react-query'
-import type { AgendaClient, Change, Name, Outcome, Params, Resources } from './agenda-client.ts'
-import { ApiError } from './agenda-client.ts'
-import { needsClockRefresh, reference, simulatedTime } from '../simulation-time.ts'
-import { publishChange, restoreWorkspace, saveWorkspace } from './workspace.ts'
-
-const minute = 60_000
-const hour = 60 * minute
-const freshness: Record<Name, number> = {
-  session: 0,
-  clock: 0,
-  appointments: 30_000,
-  waiting: 30_000,
-  slots: 30_000,
-  metrics: 30_000,
-  reminders: 30_000,
-  appointment: 0,
-  events: minute,
-  offers: minute,
-  specialties: 24 * hour,
-  professionals: hour,
-  boxes: hour,
-  centers: hour,
-}
-const dynamic: Name[] = ['appointments', 'appointment', 'events', 'offers', 'slots', 'reminders', 'metrics', 'waiting']
-type Command = { [K in Change['action']]: Omit<Extract<Change, { action: K }>, 'version'> }[Change['action']]
-
-export function affected(change: Command): Name[] {
-  if (change.action === 'clock') return dynamic.filter(name => name !== 'waiting')
-  if (change.action === 'reply') return change.reply === 'accepted' ? dynamic : ['slots', 'offers', 'events', 'metrics']
-  const names: Name[] = ['appointments', 'appointment', 'events', 'reminders']
-  if (change.status === 'cancelada') names.push('slots', 'offers', 'metrics')
-  if (change.status === 'no_asistio') names.push('metrics')
-  return names
-}
-
-export function resourceOptions<K extends Name>(
-  client: AgendaClient,
-  key: string | null,
-  name: K,
-  params: Params = {},
-) {
-  const staleTime = freshness[name]
-  return queryOptions({
-    queryKey: [key, name, params] as const,
-    queryFn: ({ signal }) => client.read(key, name, params, signal),
-    staleTime,
-    gcTime: Math.max(staleTime, 5 * minute),
-  })
-}
+import { QueryClient } from '@tanstack/react-query'
+import type { AgendaClient, Name, Params, Resources } from './agenda-client.ts'
+import { reference, simulatedTime } from '../simulation-time.ts'
+import { createCacheUpdates } from './cache-updates.ts'
+import { createMutation } from './mutations.ts'
+import { createSynchronization } from './synchronization.ts'
+import { resourceOptions } from './query-keys.ts'
+import { createPrefetch } from './prefetch.ts'
 
 interface Snapshot {
   workspace: string | null
@@ -57,6 +15,17 @@ interface Snapshot {
   busy: boolean
   error: string
   revision: number
+}
+
+export interface DashboardStore {
+  cache: QueryClient
+  client: AgendaClient
+  snapshot: Snapshot
+  origin: number
+  generation: number
+  sequence: number
+  pending?: { workspace?: string | null }
+  update: (changes: Partial<Snapshot>) => void
 }
 export type DashboardController = ReturnType<typeof createDashboard>
 
@@ -71,181 +40,66 @@ export function createDashboard() {
       },
     },
   })
-  let client: AgendaClient
-  let snapshot: Snapshot = {
-    workspace: null,
-    version: 0,
-    day: reference.slice(0, 10),
-    busy: false,
-    error: '',
-    revision: 0,
-  }
-  let origin = 0
-  let sequence = 0
-  let generation = 0
-  let pending: { workspace?: string | null } | undefined
+
   const listeners = new Set<() => void>()
-  const now = () => (client?.offline ? Date.now() : origin + performance.now())
-  const time = () => simulatedTime(snapshot.clock?.clock ?? undefined, now())
-
-  function update(changes: Partial<Snapshot>) {
-    snapshot = { ...snapshot, ...changes }
-    listeners.forEach(listener => listener())
+  let client: AgendaClient
+  const store: DashboardStore = {
+    cache,
+    get client() {
+      return client
+    },
+    snapshot: { workspace: null, version: 0, day: reference.slice(0, 10), busy: false, error: '', revision: 0 },
+    origin: 0,
+    generation: 0,
+    sequence: 0,
+    update(changes) {
+      store.snapshot = { ...store.snapshot, ...changes }
+      listeners.forEach(listener => listener())
+    },
   }
-
-  async function invalidate(names: Name[], id?: string) {
-    const filters = {
-      predicate: ({ queryKey: [key, name, params] }: { queryKey: readonly unknown[] }) =>
-        key === snapshot.workspace &&
-        names.includes(name as Name) &&
-        (!id || (name !== 'appointment' && name !== 'events') || (params as Params).id === id),
-    }
-    // También puede estar en vuelo la primera lectura de una página, todavía sin datos en caché.
-    await cache.cancelQueries(filters)
-    await cache.invalidateQueries(filters)
-  }
-
-  function switchSession(workspace: string | null) {
-    ++sequence
-    cache.clear()
-    generation = 0
-    update({
-      workspace,
-      clock: undefined,
-      version: 0,
-      day: reference.slice(0, 10),
-      revision: snapshot.revision + 1,
-      error: '',
-    })
-  }
-
-  async function synchronize(initial = false, change?: Command, fresh = false, result?: Outcome) {
-    const token = ++sequence
-    const key = result?.workspace ?? snapshot.workspace
-    const switched = key !== snapshot.workspace
-    const previousDay = snapshot.clock?.simulatedAt.slice(0, 10) ?? reference.slice(0, 10)
-    const load = <K extends 'clock' | 'session'>(name: K) => cache.query(resourceOptions(client, key, name))
-    try {
-      // No descontar del reloj el tiempo que tarda una lectura de sesión más lenta.
-      const readClock = async () => ({ response: await load('clock'), received: performance.now() })
-      const [reading, session] = await Promise.all([readClock(), initial ? load('session') : undefined])
-      if (token !== sequence) return
-      const { response: clock, received } =
-        session && session.data.version > reading.response.meta!.version ? await readClock() : reading
-      if (token !== sequence) return
-      const { serverNow, version, generation: currentGeneration = 0 } = clock.meta!
-      origin = serverNow - received
-      const reset = fresh || (!initial && currentGeneration !== generation)
-      generation = currentGeneration
-      if (reset && !fresh) cache.clear()
-      const follow = reset || snapshot.day === previousDay || change?.action === 'clock'
-      const day = follow ? clock.data.simulatedAt.slice(0, 10) : snapshot.day
-      const external = version !== (result?.version ?? snapshot.version)
-      const previous = snapshot.clock
-      const expired = previous && needsClockRefresh(previous.clock, previous.nextCloseAt, clock.data.simulatedAt)
-      update({
-        workspace: key,
-        clock: clock.data,
-        version,
-        day,
-        error: '',
-        revision: snapshot.revision + Number(reset),
-      })
-      if (!initial && !reset && !switched) {
-        if (external || expired) await invalidate(dynamic)
-        else if (change) await invalidate(affected(change), change.action === 'transition' ? change.id : undefined)
-      }
-    } catch (error) {
-      if (token !== sequence) return
-      if (key && error instanceof ApiError && ['invalidSession', 'missingSession'].includes(error.code)) {
-        if (restoreWorkspace() === key) saveWorkspace()
-        switchSession(null)
-        await synchronize(true)
-      } else {
-        // Una escritura aceptada sigue siendo válida aunque falle la lectura posterior.
-        if (result) {
-          update({
-            workspace: key,
-            version: result.version,
-            revision: snapshot.revision + Number(fresh),
-            day: change?.action === 'clock' ? change.at.slice(0, 10) : snapshot.day,
-          })
-          await invalidate(dynamic)
-        }
-        update({ error: error instanceof ApiError ? error.message : 'No se pudo sincronizar la agenda.' })
-      }
-    }
-  }
-
-  async function refresh(workspace?: string | null) {
-    if (snapshot.busy) {
-      if (!pending || workspace !== undefined) pending = { workspace }
-      return
-    }
-    if (workspace !== undefined && workspace !== snapshot.workspace) switchSession(workspace)
-    await synchronize(!snapshot.clock)
-  }
-
-  function refreshFromTab(workspace?: string | null) {
-    // Un aviso de escritura puede llegar durante una lectura de la versión anterior.
-    if (!snapshot.busy) void cache.cancelQueries({ queryKey: [snapshot.workspace, 'clock'] })
-    return refresh(workspace)
-  }
-
-  async function perform(change: Command, fresh = false) {
-    if (snapshot.busy || !snapshot.clock) return
-    ++sequence
-    update({ busy: true, error: '' })
-    let saved: Outcome | undefined
-    try {
-      await cache.cancelQueries({ queryKey: [snapshot.workspace, 'clock'] })
-      const result = await client.write(snapshot.workspace, { ...change, version: snapshot.version }, fresh)
-      if (fresh || result.workspace !== snapshot.workspace) {
-        if (!client.offline) saveWorkspace(result.workspace ?? undefined)
-        await cache.cancelQueries()
-        cache.clear()
-      } else if (result.workspace && !client.offline) {
-        publishChange(result.workspace, result.version)
-      }
-      await synchronize(false, change, fresh, result)
-      saved = result
-    } catch (error) {
-      await synchronize()
-      update({ error: error instanceof ApiError ? error.message : 'No se pudo guardar el cambio. Revisa la conexión.' })
-    } finally {
-      update({ busy: false })
-      if (pending) {
-        const next = pending
-        pending = undefined
-        await refresh(next.workspace)
-      }
-    }
-    // No abrir diálogos con el resultado de la sesión que se acaba de abandonar.
-    if (saved?.workspace === snapshot.workspace && (saved.generation ?? 0) === generation) return saved
-  }
-
+  const now = () => (client?.offline ? Date.now() : store.origin + performance.now())
+  const time = () => simulatedTime(store.snapshot.clock?.clock ?? undefined, now())
+  const sync = createSynchronization(store)
+  const updates = createCacheUpdates(store)
+  const perform = createMutation(store, sync, updates)
+  const prefetch = createPrefetch(store)
   return {
     cache,
     now,
     time,
-    perform,
-    get: () => snapshot,
-    options: <K extends Name>(name: K, params: Params) => resourceOptions(client, snapshot.workspace, name, params),
+    perform: (...args: Parameters<typeof perform>) => {
+      prefetch.cancel()
+      return perform(...args)
+    },
+    prepareDetail: updates.prepareDetail,
+    intent: prefetch.intent,
+    rememberWaiting: prefetch.rememberWaiting,
+    cancelPrefetch: prefetch.cancel,
+    get: () => store.snapshot,
+    options: <K extends Name>(name: K, params: Params) =>
+      resourceOptions(client, store.snapshot.workspace, name, params),
     subscribe(listener: () => void) {
       listeners.add(listener)
       return () => {
         listeners.delete(listener)
       }
     },
-    selectDay: (day: string) => update({ day }),
-    refresh,
-    refreshFromTab,
+    selectDay: (day: string) => store.update({ day }),
+    refresh(workspace?: string | null) {
+      prefetch.cancel()
+      return sync.refresh(workspace)
+    },
+    refreshFromTab(workspace?: string | null) {
+      prefetch.cancel()
+      return sync.refreshFromTab(workspace)
+    },
     start(source: AgendaClient, saved?: string) {
       client = source
-      update({ workspace: saved ?? null })
-      void synchronize(true)
+      store.update({ workspace: saved ?? null })
+      void sync.synchronize(true)
       return () => {
-        ++sequence
+        prefetch.cancel()
+        ++store.sequence
         cache.clear()
       }
     },

@@ -25,6 +25,8 @@ interface Props {
 
 export default function AppointmentDetail({ id, onDismiss: close, time, busy, controller, onCancel }: Props) {
   const [saving, setSaving] = useState<{ status: NextStatus; actions: NextStatus[] }>()
+  // La vista provisional se descarta al resolver la petición. La caché conserva el último estado confirmado.
+  const provisional = saving && ['confirmada', 'llego', 'cancelada'].includes(saving.status) ? saving.status : undefined
   const [feedback, setFeedback] = useState('')
   const detail = useResource('appointment', { id })
   const { query: history, controls } = usePage('events', { id })
@@ -69,9 +71,12 @@ export default function AppointmentDetail({ id, onDismiss: close, time, busy, co
               {asDate(row.fecha_hora)} · {row.fecha_hora.slice(11)} · Box {row.box} · {row.paciente_id}
             </p>
             {saving ? (
-              <p role="status" className="text-sm font-semibold text-accent">
-                {saving.status === 'cancelada' ? 'Cancelando cita…' : 'Actualizando cita…'}
-              </p>
+              <div role="status" className="flex items-center gap-2 text-sm font-semibold text-accent">
+                {provisional && <StatusPill status={provisional} />}
+                <span>
+                  {saving.status === 'cancelada' ? 'Cancelando cita…' : 'Actualizando cita…'} Pendiente de confirmación.
+                </span>
+              </div>
             ) : (
               <StatusPill status={row.estado} />
             )}

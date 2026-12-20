@@ -2,6 +2,11 @@ import type { AgendaState, Appointment, DemoData } from './agenda-types.ts'
 import { absenceCounts, automaticCloseTime, reference, stamp } from './agenda.ts'
 
 export type Group = 'scheduled' | 'confirmed' | 'history'
+export function appointmentGroup(status: Appointment['estado']): Group {
+  if (status === 'agendada') return 'scheduled'
+  return status === 'confirmada' || status === 'llego' ? 'confirmed' : 'history'
+}
+
 export type Query = NonNullable<ReturnType<typeof parseQuery>>
 type Slot = Pick<Appointment, 'cita_id' | 'fecha_hora' | 'especialidad' | 'box' | 'profesional_id' | 'duracion_min'>
 type Reminder = Pick<Appointment, 'paciente_id' | 'fecha_hora' | 'especialidad'> & { absences: number }
@@ -109,12 +114,7 @@ export function agendaReader(data: DemoData) {
             (box && row.box !== box)
           )
             continue
-          const tab =
-            row.estado === 'agendada'
-              ? 'scheduled'
-              : ['confirmada', 'llego'].includes(row.estado)
-                ? 'confirmed'
-                : 'history'
+          const tab = appointmentGroup(row.estado)
           groups[tab].push(row)
         }
       }
@@ -156,7 +156,7 @@ export const resourceFilters = {
   appointments: ['page', 'limit', 'group', 'desde', 'hasta', 'patient', 'specialty', 'professional', 'box', 'center'],
   appointment: [],
   events: ['page', 'limit'],
-  waiting: ['page', 'limit', 'center', 'specialty', 'patient', 'priority'],
+  waiting: ['page', 'limit', 'cursor', 'center', 'specialty', 'patient', 'priority'],
   slots: ['page', 'limit', 'desde', 'hasta', 'specialty', 'professional', 'box', 'center'],
   candidates: ['page', 'limit'],
   offers: ['search', 'page', 'limit', 'appointment', 'patient', 'reply', 'desde', 'hasta'],

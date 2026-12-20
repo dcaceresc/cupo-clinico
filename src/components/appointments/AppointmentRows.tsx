@@ -1,3 +1,5 @@
+import type { DashboardController } from '../../lib/dashboard/controller.ts'
+import { pageSize } from '../../lib/dashboard/elements.ts'
 import type { AgendaRow } from '../../lib/dashboard/agenda-client.ts'
 import type { Status } from '../../lib/agenda-types.ts'
 import { statusLabels } from '../../lib/agenda.ts'
@@ -13,7 +15,13 @@ export function StatusPill({ status }: { status: Status }) {
   )
 }
 
-export function AppointmentRows({ rows, onDetail }: { rows: AgendaRow[]; onDetail: (id: string) => void }) {
+interface Props {
+  rows: AgendaRow[]
+  onDetail: (id: string) => void
+  intent?: DashboardController['intent']
+}
+
+export function AppointmentRows({ rows, onDetail, intent }: Props) {
   if (!rows.length)
     return (
       <tr>
@@ -49,6 +57,7 @@ export function AppointmentRows({ rows, onDetail }: { rows: AgendaRow[]; onDetai
           aria-haspopup="dialog"
           data-appointment={row.cita_id}
           aria-label={'Ver detalle de la cita ' + row.cita_id}
+          {...intent?.(['events', { id: row.cita_id, page: 1, limit: pageSize }])}
           onClick={() => onDetail(row.cita_id)}
         />
       </td>

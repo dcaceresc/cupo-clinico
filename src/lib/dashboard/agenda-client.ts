@@ -1,7 +1,7 @@
 import type {
   AgendaMutation,
   AgendaState,
-  Clock,
+  ClockView,
   DemoData,
   NextStatus,
   Offer,
@@ -17,21 +17,32 @@ import { availableStorage } from './workspace.ts'
 export const offlineKey = 'cupo-clinico-offline-v2'
 export type AgendaRow = AgendaView['state']['agenda'][number]
 type Page<T> = { items: T[]; pagination: { page: number; limit: number; total: number } }
-type Meta = { version: number; serverNow: number; generation?: number }
+export type Meta = {
+  nextCursor?: string
+  previousCursor?: string
+  version: number
+  serverNow: number
+  generation?: number
+}
 export type Session = Meta & { workspace: string | null }
 export type Change = Exclude<AgendaMutation, { action: 'offer' }>
 export type Outcome = Session & {
   recovery?: Recovery['status'] | null
+  pendingOffer?: Resources['offers']['items'][number]
+  cita_id?: string
+  estado?: AgendaRow['estado']
+  newEvents?: AgendaState['events']
+  clockView?: ClockView
   offer?: { id: string; paciente_id: string } | null
 }
 export interface Resources {
   session: Session
-  clock: { clock: Clock | null; simulatedAt: string; nextCloseAt: string | null; pendingCount: number }
+  clock: ClockView
   appointments: Page<AgendaRow> & { pagination: { counts: Record<Group, number> } }
   appointment: AgendaRow
   events: Page<AgendaState['events'][number]>
   waiting: Page<WaitingEntry>
-  slots: Page<AgendaView['slots'][number] & Pick<Offer, 'priority' | 'paciente_id'>>
+  slots: Page<AgendaView['slots'][number] & Pick<AgendaRow, 'centro_id'> & Pick<Offer, 'priority' | 'paciente_id'>>
   offers: Page<Offer & { cita_id: string; id: string }>
   metrics: Record<'released' | 'assigned' | 'late' | 'exhausted' | 'previous' | 'missed', number>
   reminders: Page<AgendaView['report']['reminders'][number]>
@@ -98,7 +109,13 @@ async function request<T>(path: string, query: URLSearchParams, options: Request
 
 export function createAgendaClient(data?: DemoData) {
   const local = data && offlineSession(data, offlineKey, availableStorage(), navigator.locks)
-  async function read<K extends Name>(workspace: string | null, name: K, params: Params, signal: AbortSignal) {
+  async function read<K extends Name>(
+    workspace: string | null,
+    name: K,
+    params: Params,
+    signal: AbortSignal,
+    cursor?: string,
+  ) {
     const { id = '', ...fields } = params
     const query = new URLSearchParams()
     for (const [key, value] of Object.entries(fields)) {
@@ -120,6 +137,7 @@ export function createAgendaClient(data?: DemoData) {
       if (typeof value === 'string') throw new ApiError(value, 'No se encontró el registro.')
       return { data: value as Resources[K], meta }
     }
+    if (cursor && name === 'waiting') query.set('cursor', cursor)
     if (workspace) query.set('workspace', workspace)
     const path =
       name === 'appointment' || name === 'events'

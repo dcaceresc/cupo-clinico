@@ -1,3 +1,4 @@
+import { measure } from '../timing.ts'
 import type { APIRoute } from 'astro'
 import { z } from 'zod'
 import type { AgendaMutation } from '../../src/lib/agenda-types.ts'
@@ -86,7 +87,7 @@ export async function writeResource(
   const params = new URL(request.url).searchParams
   if (Array.from(params.keys()).some(key => key !== 'workspace')) return apiError('invalidQuery')
   if (operation === 'reset' ? workspace : !workspace) return apiError('invalidSession')
-  const body = await jsonBody(request)
+  const body = await measure('body', () => jsonBody(request))
   if (body instanceof Response) return body
 
   let input: AgendaMutation | null
@@ -105,9 +106,9 @@ export async function writeResource(
   }
   if (!input || !workspace) return apiError('invalidAction')
   try {
-    const agenda = await service()
-    const result = await agenda.mutate(workspace, input, create)
-    return typeof result === 'string' ? apiError(result) : apiSuccess(result)
+    const key = workspace
+    const result = await measure('write', () => service().mutate(key, input, create))
+    return typeof result === 'string' ? apiError(result) : await measure('json', () => apiSuccess(result))
   } catch {
     return apiError('unavailable')
   }

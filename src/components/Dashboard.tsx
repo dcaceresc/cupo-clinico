@@ -1,6 +1,4 @@
-import { IconButton } from './ui/Button.tsx'
-import { DetailSkeleton, Skeleton } from './ui/Skeleton.tsx'
-import { Dialog } from './ui/Dialog.tsx'
+import { Skeleton } from './ui/Skeleton.tsx'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { DashboardContext } from '../hooks/useResource.ts'
 import { Activity, lazy, Suspense, useEffect, useState } from 'react'
@@ -14,10 +12,12 @@ import { Navigation, SectionTitle } from './layout/Navigation.tsx'
 import { Agenda } from './agenda/Agenda.tsx'
 import { confirmReset } from './simulation/confirm-reset.ts'
 
-const AppointmentDetail = lazy(() => import('./appointments/AppointmentDetail.tsx'))
-const OfferDialog = lazy(() => import('./offers/OfferDialog.tsx'))
+import AppointmentDetail from './appointments/AppointmentDetail.tsx'
+import OfferDialog from './offers/OfferDialog.tsx'
+
 const WaitingList = lazy(() => import('./waiting-list/WaitingList.tsx'))
-const Reports = lazy(() => import('./reports/Reports.tsx'))
+const loadReports = () => import('./reports/Reports.tsx')
+const Reports = lazy(loadReports)
 const ClockDialog = lazy(() => import('./simulation/ClockDialog.tsx'))
 
 export default function Dashboard({ days }: { days: string[] }) {
@@ -64,6 +64,7 @@ export default function Dashboard({ days }: { days: string[] }) {
   }
 
   function navigate(section: Section) {
+    controller.cancelPrefetch()
     setNotice(undefined)
     if (!visited.includes(section)) setVisited(previous => [...previous, section])
     setActive(section)
@@ -113,6 +114,7 @@ export default function Dashboard({ days }: { days: string[] }) {
           manager={manager}
           busy={busy}
           ready={Boolean(clock)}
+          profileIntent={!manager && !visited.includes('report') ? controller.intent(loadReports) : undefined}
           onProfile={isManager => navigate(isManager ? 'report' : 'agenda')}
           onClock={() => setClockOpen(true)}
           onReset={async () => {
@@ -159,35 +161,7 @@ export default function Dashboard({ days }: { days: string[] }) {
           </div>
         </main>
         <AppFooter offline={offline} />
-        <Suspense
-          fallback={
-            detail || offer ? (
-              <Dialog
-                id="loading-dialog"
-                title="loading-title"
-                busy={false}
-                onDismiss={() => (offer ? dismissOffer() : setDetail(undefined))}
-              >
-                <div className="detail-header">
-                  <h2 id="loading-title">{offer ? 'Gestión de cupos' : 'Detalle de cita'}</h2>
-                  <IconButton
-                    action="close"
-                    label="Cerrar"
-                    onClick={() => (offer ? dismissOffer() : setDetail(undefined))}
-                  />
-                </div>
-                <div className="px-5">
-                  <DetailSkeleton
-                    offer={Boolean(offer)}
-                    message={offer ? 'Cargando oferta del cupo…' : 'Cargando detalle de cita…'}
-                  />
-                </div>
-              </Dialog>
-            ) : (
-              loading
-            )
-          }
-        >
+        <Suspense fallback={loading}>
           {clockOpen && clock && (
             <ClockDialog
               days={days}
