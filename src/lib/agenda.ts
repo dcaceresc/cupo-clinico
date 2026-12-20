@@ -1,4 +1,4 @@
-import type { AgendaAction, AgendaState, Appointment, DemoData, History, NextStatus, Offer, Recovery, Reply, Status, WaitingEntry } from './agenda-types.ts'
+import type { AgendaAction, AgendaMutation, AgendaState, Appointment, DemoData, History, NextStatus, Offer, Recovery, Reply, Status, WaitingEntry } from './agenda-types.ts'
 import { automaticCloseTime, end, firstMinute, lastMinute, manualAbsenceStart, minute, reference, simulatedTime, stamp, validTime } from './simulation-time.ts'
 
 export { automaticCloseTime, manualAbsenceStart, reference, simulatedTime, stamp } from './simulation-time.ts'
@@ -86,15 +86,18 @@ export function availableCandidates(state: AgendaState, appointment: Appointment
   return candidates(state, appointment, recovery.offers).filter(person => !reserved.has(person.paciente_id))
 }
 
-function offerNext(state: AgendaState, appointment: Appointment, recovery: Recovery, at: string) {
+function offerNext(state: AgendaState, appointment: Appointment, recovery: Recovery, at: string, retry = false) {
   const next = availableCandidates(state, appointment, recovery)[0]
   if (!next || stamp(at) >= stamp(appointment.fecha_hora)) {
+    if (retry) return false
     recovery.status = 'exhausted'
     event(state, appointment, at, 'Cupo sin reasignar', next ? 'La hora de la cita ya llegó.' : 'No quedan pacientes elegibles.')
-    return
+    return false
   }
+  recovery.status = 'open'
   recovery.offers.push({ paciente_id: next.paciente_id, priority: next.prioridad, entered: next.fecha_ingreso, at, actor, reply: 'pending' })
   event(state, appointment, at, 'Oferta registrada', next.paciente_id)
+  return true
 }
 
 export function cancel(state: AgendaState, id: string, at: string) {
@@ -233,4 +236,31 @@ export function processAgenda(state: AgendaState, input: AgendaAction | undefine
   const accepted = applyAction(state, input, now)
   if (accepted && input.action !== 'tick') changed = true
   return { changed, accepted }
+}
+
+export function processMutation(state: AgendaState, input: AgendaMutation, now: number) {
+  if (input.action === 'clock') return processAgenda(state, input, now)
+  const appointment = state.agenda.find(row => row.cita_id === input.id)
+  const rejected = (error: 'missingAppointment' | 'missingSlot' | 'missingOffer' | 'conflict' | 'rejected') =>
+    ({ ...processAgenda(state, undefined, now), accepted: false, error })
+  if (!appointment) return rejected('missingAppointment')
+  if (input.action === 'transition') return processAgenda(state, input, now)
+
+  const recovery = state.recoveries[input.id]
+  const pending = recovery?.offers.at(-1)
+  if (input.action === 'reply') {
+    // Nunca aplicar una respuesta atrasada a la siguiente persona de la lista.
+    if (!recovery?.offers.some(offer => offer.paciente_id === input.patient)) return rejected('missingOffer')
+    if (pending?.paciente_id !== input.patient || pending.reply !== 'pending') return rejected('conflict')
+    return processAgenda(state, { action: 'respond', id: input.id, reply: input.reply }, now)
+  }
+
+  if (!recovery || recovery.status === 'late' || recovery.status === 'assigned') return rejected('missingSlot')
+  const result = processAgenda(state, undefined, now)
+  const at = simulatedTime(state.clock, now)
+  if (recovery.status === 'open' && pending?.reply === 'pending') return result
+  // Una cancelación posterior puede dejar disponible a alguien que antes tenía otra cita.
+  if (at < earliestAction(state, appointment) || slotOccupied(state, appointment)
+    || !offerNext(state, appointment, recovery, at, true)) return { ...result, accepted: false }
+  return { changed: true, accepted: true }
 }

@@ -99,8 +99,19 @@ test('R1: legacy resources return bounded projections and never expose unrelated
 
 test('R1: document all v1 routes with resolvable OpenAPI references', async () => {
   const { default: spec } = await import('../public/openapi.json', { with: { type: 'json' } })
-  const routes = Object.keys(spec.paths).filter(path => path.startsWith('/api/v1/'))
+  const routes = Object.entries(spec.paths).filter(([path, operations]) => path.startsWith('/api/v1/') && 'get' in operations)
   assert.equal(routes.length, 15)
+  const writes = Object.entries(spec.paths).filter(([path, operations]) =>
+    path.startsWith('/api/v1/') && ('put' in operations || 'post' in operations))
+  assert.equal(writes.length, 9)
+  for (const [, operations] of writes) {
+    const write = 'put' in operations ? operations.put : 'post' in operations ? operations.post : null
+    assert.ok(write)
+    const success = write.responses[200]
+    assert.ok('content' in success && 'example' in success.content['application/json'])
+    const rejected = '422' in write.responses ? write.responses[422] : write.responses[409]
+    assert.ok('example' in rejected.content['application/json'])
+  }
   for (const match of JSON.stringify(spec).matchAll(/"\$ref":"#\/([^"]+)"/g)) {
     let value: unknown = spec
     for (const key of match[1].split('/')) {

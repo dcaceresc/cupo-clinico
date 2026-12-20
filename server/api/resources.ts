@@ -4,10 +4,9 @@ import { getAgendaService, getDatabase, legacy } from '../agenda-api.ts'
 import { resourceReader } from '../services/resource-service.ts'
 import type { Resource, ResourceQuery } from '../../src/lib/agenda-query.ts'
 import { parseQuery, resourceFilters } from '../../src/lib/agenda-query.ts'
-import { apiError, apiSuccess } from './http.ts'
+import { apiError, apiSuccess, identifier } from './http.ts'
 
 const reader = resourceReader({ database: getDatabase, legacy, service: getAgendaService, now: Date.now })
-const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)
 const extraFilters = z.object({
   center: identifier.optional(),
   appointment: identifier.optional(),

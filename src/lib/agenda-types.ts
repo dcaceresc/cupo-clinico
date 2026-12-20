@@ -43,3 +43,10 @@ export type AgendaAction =
   | { action: 'transition', id: string, status: NextStatus, at?: string }
 
 export type AgendaRequest = AgendaAction & { version: number }
+
+// La API v1 identifica al destinatario de la oferta y nunca recibe la hora de una transición.
+export type AgendaMutation =
+  | { action: 'clock', at: string, version: number }
+  | { action: 'transition', id: string, status: NextStatus, version: number }
+  | { action: 'offer', id: string, version: number }
+  | { action: 'reply', id: string, patient: string, reply: Reply, version: number }

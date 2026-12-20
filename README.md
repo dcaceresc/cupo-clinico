@@ -161,6 +161,26 @@ Por ejemplo, abre `/api/v1/appointments?desde=2026-12-17&hasta=2026-12-17&group=
 
 El middleware valida con Zod que el identificador sea un único UUID v4 en minúsculas. La API v1 devuelve `data` en caso de éxito y `error.code` junto con `error.message` en caso de error. Las respuestas usan `Cache-Control: no-store`. La ruta anterior conserva su formato.
 
+### Escrituras de la API v1
+
+Las nueve operaciones se pueden probar en el grupo **Operaciones** de Scalar. Envía JSON con un máximo de 2.048 bytes. Para iniciar una demo usa `POST /api/v1/session/reset` sin parámetros de consulta. Genera un UUID v4 en minúsculas con `crypto.randomUUID()` y envíalo como `workspace` en el cuerpo. El reloj arranca el 16 de diciembre a las 12:00, o en el minuto indicado por `at` dentro de los tres días de la demo. El reinicio conserva las sesiones anteriores.
+
+En todas las demás escrituras añade `?workspace=<uuid>` a la URL y usa el último `data.version` o `meta.version` recibido. Solo el reinicio y la configuración del reloj aceptan `at`. Las demás operaciones usan la hora del servidor aplicada a la simulación.
+
+| Método y ruta bajo `/api/v1/` | Cuerpo JSON |
+| --- | --- |
+| `POST session/reset` | `workspace` nuevo y `at` opcional |
+| `PUT clock` | `version` y `at` en formato `AAAA-MM-DD HH:mm` |
+| `POST appointments/{id}/confirm`, `arrival`, `attend`, `cancel` o `no-show` | `version` |
+| `POST slots/{id}/offers` | `version` |
+| `POST offers/{id}/response` | `version` y `reply` con `accepted`, `rejected` o `unanswered` |
+
+Para reproducir la reasignación de Cardiología desde una sesión nueva, configura el reloj en `2026-12-17 08:55` y cancela `CIT-0068`. La primera oferta se registra al cancelar. Usa el valor completo de `data.offer.id` para rechazar la oferta de PAC-022 y aceptar la siguiente de PAC-014. Comprueba `data.replacement` y consulta `GET /api/v1/offers?workspace=<uuid>&appointment=CIT-0068` para revisar el historial.
+
+Pedir la oferta de un cupo con oferta pendiente devuelve la vigente. Si se agotaron los candidatos y el cupo aún no empezó, la solicitud vuelve a evaluar la disponibilidad. Una oferta respondida no se puede reutilizar para responder en nombre de otra persona.
+
+Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repetido, una versión obsoleta o una respuesta reemplazada devuelven 409. Consulta la sesión y el recurso afectado antes de volver a actuar. Una transición fuera de horario devuelve 422. Los cierres automáticos pendientes pueden guardarse aunque se rechace la acción. En PostgreSQL, la actualización condicional de la versión, las citas, el reloj, la espera, las recuperaciones, las ofertas y los eventos forman una sola transacción.
+
 ### Recorrido de una operación de agenda
 
 La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o ejecutar la demo autónoma. Los informes de jefatura, la paginación visual y el almacenamiento de la sesión del navegador están en `src/lib/dashboard/`.
