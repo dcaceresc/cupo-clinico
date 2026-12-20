@@ -41,6 +41,8 @@ async function benchmark(key: string) {
       await run()
       times.push(performance.now() - start)
     }
+    // Una sola sentencia por recurso cuando no hay vencimientos pendientes.
+    assert.equal(statements, times.length * sample.length, label)
     times.sort((a, b) => a - b)
     console.log(label, { bytes, statements: statements / times.length, p50: times[15], p95: times[29] })
     return sample
