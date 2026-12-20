@@ -1,3 +1,4 @@
+import { writeResource } from '../../server/api/mutations.ts'
 import { resourceQuery } from '../../server/api/resources.ts'
 import { memoryResource } from '../../server/repositories/memory-resources.ts'
 import { postgresResource } from '../../server/repositories/postgres-resources.ts'
@@ -313,4 +314,35 @@ test('CA1: paginate 5000 waiting entries by clinical priority, admission and pat
     for (const row of result.data.items) seen.push(row.paciente_id)
   }
   assert.deepEqual(seen, expected.map(row => row.patientId))
+})
+
+test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across services', async t => {
+  const workspace = randomUUID()
+  const clients = await Promise.all([postgresService(db, null, () => 0), postgresService(db, null, () => 0)])
+  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, workspace)) })
+
+  function write(client: number, action: 'reset' | 'cancel' | 'offer' | 'reply', payload: object, target = id) {
+    const request = new Request('http://localhost/api/v1/', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+    })
+    return writeResource(request, action === 'reset' ? null : workspace, action, target, async () => clients[client])
+  }
+
+  const resets = await Promise.all(clients.map((_, i) => write(i, 'reset', { workspace, at: '2026-12-17 09:00' })))
+  assert.deepEqual(resets.map(response => response.status).sort(), [200, 409])
+  const cancelled = await write(0, 'cancel', { version: 1 })
+  assert.equal(cancelled.status, 200)
+  const pending = await (await write(1, 'offer', { version: 2 })).json()
+  assert.equal(pending.data.offer.id, id + ':PAC-022')
+  assert.equal(pending.data.version, 2)
+  const accept = { version: 2, reply: 'accepted' }
+  const results = await Promise.all(clients.map((_, i) => write(i, 'reply', accept, pending.data.offer.id)))
+  assert.deepEqual(results.map(response => response.status).sort(), [200, 409])
+  const record = (await postgresAgendas(db).read(workspace))!.load()
+  assert.equal(record.version, 3)
+  assert.equal(record.state.recoveries[id].status, 'assigned')
+  assert.deepEqual(record.state.recoveries[id].offers.map(row => row.reply), ['accepted'])
+  assert.equal(record.state.events.filter(row => row.appointment === id).length, 3)
+  assert.equal(record.state.waiting.length, data.lista_espera.length - 1)
+  assert.equal(record.state.agenda.filter(row => row.cita_id === id + '-R').length, 1)
 })

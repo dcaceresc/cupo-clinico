@@ -3,7 +3,9 @@ import type { ErrorCode } from './errors.ts'
 import { errors } from './errors.ts'
 
 const headers = { 'Cache-Control': 'no-store' }
-const workspaceId = z.uuidv4().regex(/^[0-9a-f-]+$/)
+export const workspaceId = z.uuidv4().regex(/^[0-9a-f-]+$/)
+
+export const identifier = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/)
 
 export function sessionContext(params: URLSearchParams) {
   const ids = params.getAll('workspace')

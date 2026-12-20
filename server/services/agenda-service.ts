@@ -1,7 +1,7 @@
-import type { AgendaRequest, AgendaState, DemoData } from '../../src/lib/agenda-types.ts'
+import type { AgendaMutation, AgendaRequest, AgendaState, DemoData } from '../../src/lib/agenda-types.ts'
 import type { AgendaResponse, Query } from '../../src/lib/agenda-query.ts'
 import type { AgendaRepository } from '../repositories/agenda-repository.ts'
-import { initialState, processAgenda } from '../../src/lib/agenda.ts'
+import { initialState, processAgenda, processMutation } from '../../src/lib/agenda.ts'
 import { agendaReader } from '../../src/lib/agenda-query.ts'
 
 interface Dependencies {
@@ -18,7 +18,8 @@ interface Operation {
   input?: AgendaRequest
 }
 
-type Failure = 'missingSession' | 'conflict' | 'rejected' | 'unconfigured'
+type Write = { legacy: AgendaRequest } | { mutation: AgendaMutation, create?: string }
+type Failure = 'missingAppointment' | 'missingOffer' | 'missingSlot' | 'missingSession' | 'conflict' | 'rejected' | 'unconfigured'
 
 export function createAgendaService({ repository, data, now, newId }: Dependencies) {
   const snapshot = agendaReader(data)
@@ -34,9 +35,13 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     read: () => ReturnType<typeof snapshot>
   }
 
-  async function resolve(workspace: string | null, input?: AgendaRequest): Promise<Resolution | Failure> {
+  async function resolve(workspace: string | null, write?: Write): Promise<Resolution | Failure> {
+    const input = write && ('legacy' in write ? write.legacy : write.mutation)
+    const create = write && 'mutation' in write ? write.create : undefined
     if (!input && !workspace) return { state: template, read: () => initial, version: 0, serverNow: now() }
     if (!repository) return 'unconfigured'
+    // La inserción condicional protege la carrera. La lectura también cubre el almacén anterior.
+    if (create && await repository.read(create)) return 'conflict'
 
     // Si otra petición guarda los vencimientos primero, releer sin repetir acciones del usuario.
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -53,8 +58,11 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
         ? input || prior.state.clock ? structuredClone(prior) : prior
         : { state: initialState(data), version: 0 }
       if (input && input.version !== record.version) return 'conflict'
-      const { changed, accepted } = processAgenda(record.state, input, instant)
-      const key = workspace ?? newId()
+      const outcome: { accepted: boolean, changed: boolean, error?: Failure } = write && 'mutation' in write
+        ? processMutation(record.state, write.mutation, instant)
+        : processAgenda(record.state, write?.legacy, instant)
+      const { changed, accepted } = outcome
+      const key = workspace ?? create ?? newId()
       // Los vencimientos se conservan aunque la operación solicitada ya no sea válida.
       if (changed) {
         record.version++
@@ -63,7 +71,7 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
           continue
         }
       }
-      if (!accepted) return 'rejected'
+      if (!accepted) return outcome.error ?? 'rejected'
       // La consulta de sesión comparte los cierres sin construir los índices de la agenda.
       const read = () => {
         const view = snapshot(record.state)
@@ -78,11 +86,26 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
   }
 
   async function execute({ workspace, query, appointment, input }: Operation): Promise<AgendaResponse | Failure> {
-    const result = await resolve(workspace, input)
+    const result = await resolve(workspace, input && { legacy: input })
     if (typeof result === 'string') return result
     const { workspace: key, version, serverNow } = result
     const view = result.read()
     return { ...view(query, input?.id ?? appointment), workspace: key, version, serverNow }
+  }
+
+  async function mutate(workspace: string, mutation: AgendaMutation, reset = false) {
+    const result = await resolve(reset ? null : workspace, { mutation, create: reset ? workspace : undefined })
+    if (typeof result === 'string') return result
+    const { state, serverNow, version } = result
+    const metadata = { workspace, version, serverNow }
+    if (mutation.action === 'clock') return { ...metadata, clock: state.clock }
+    const id = mutation.id
+    const row = state.agenda.find(entry => entry.cita_id === id)!
+    const recovery = state.recoveries[id]
+    const last = recovery?.offers.at(-1)
+    const offer = last?.reply === 'pending' ? { id: id + ':' + last.paciente_id, paciente_id: last.paciente_id } : null
+    return { ...metadata, cita_id: id, estado: row.estado, recovery: recovery?.status ?? null,
+      offer, replacement: recovery?.status === 'assigned' ? id + '-R' : null }
   }
 
   async function session(workspace: string | null) {
@@ -91,7 +114,7 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     return { workspace, version: result.version, serverNow: result.serverNow }
   }
 
-  return { execute, session, current: (workspace: string | null) => resolve(workspace), configured: repository !== null }
+  return { execute, mutate, session, current: (workspace: string | null) => resolve(workspace), configured: repository !== null }
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>

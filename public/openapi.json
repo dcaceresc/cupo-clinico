@@ -6,9 +6,28 @@
     "description": "Agenda ambulatoria y reasignación de cupos con datos ficticios. La fecha de referencia de la demo es 2026-12-16 12:00. Las fechas y horas se envían en hora local simulada."
   },
   "servers": [{ "url": "/", "description": "Servidor de la aplicación" }],
-  "tags": [{ "name": "Agenda" }, { "name": "Sesión" }, { "name": "Consultas" }],
+  "tags": [{ "name": "Agenda" }, { "name": "Sesión" }, { "name": "Consultas" }, { "name": "Operaciones" }],
   "paths": {
     "/api/v1/clock": {
+      "put": {
+        "tags": ["Operaciones"], "operationId": "setClock",
+        "summary": "Configurar el reloj",
+        "description": "Avanza el reloj. Para retroceder, crea una sesión con otra hora inicial.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClockRequest"}, "example": {"version": 1, "at": "2026-12-17 08:55"}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClockResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 2, "serverNow": 1797422400000, "clock": {"at": "2026-12-17 08:55", "startedAt": 1797422400000, "day": "2026-12-17"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "La hora retrocede", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      },
       "get": {
         "tags": ["Consultas"], "operationId": "getClock",
         "summary": "Consultar el reloj y el próximo vencimiento",
@@ -264,6 +283,173 @@
         }
       }
     },
+    "/api/v1/session/reset": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "resetSession",
+        "summary": "Reiniciar la demo",
+        "description": "Crea una sesión independiente con el reloj en marcha. No envíes parámetros de consulta. Un UUID repetido devuelve 409 y conserva los datos anteriores.",
+        "parameters": [],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ResetRequest"}, "example": {"workspace": "22222222-2222-4222-8222-222222222222"}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ClockResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 1, "serverNow": 1797422400000, "clock": {"at": "2026-12-16 12:00", "startedAt": 1797422400000, "day": "2026-12-16"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"description": "El UUID ya se utilizó", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "conflict", "message": "La agenda cambió. Revisa el estado actualizado."}}}}},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/confirm": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "confirmAppointment",
+        "summary": "Confirmar una cita",
+        "description": "Solo para citas agendadas antes del término.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 2}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "confirmada", "recovery": null, "offer": null, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "La cita ya está confirmada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/arrival": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "registerArrival",
+        "summary": "Registrar la llegada",
+        "description": "Admite llegada anticipada para una cita confirmada.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 3}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 4, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "llego", "recovery": null, "offer": null, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "La cita todavía no se confirma", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/attend": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "attendAppointment",
+        "summary": "Registrar la atención",
+        "description": "Requiere llegada y que se haya alcanzado la hora de inicio.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 4}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 5, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "atendida", "recovery": null, "offer": null, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "La cita aún no comienza", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/cancel": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "cancelAppointment",
+        "summary": "Cancelar una cita",
+        "description": "Con 60 minutos de anticipación o más se intenta la primera oferta en la misma transacción.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"$ref": "#/components/parameters/V1Id"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 2}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0068", "estado": "cancelada", "recovery": "open", "offer": {"id": "CIT-0068:PAC-022", "paciente_id": "PAC-022"}, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "La cita ya fue atendida", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/no-show": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "registerAbsence",
+        "summary": "Registrar inasistencia",
+        "description": "Disponible desde el minuto siguiente al inicio y antes del término.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}, "example": "CIT-0069"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 2}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0069", "estado": "no_asistio", "recovery": null, "offer": null, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "El paciente ya llegó", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
+    "/api/v1/slots/{id}/offers": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "generateOffer",
+        "summary": "Generar una oferta",
+        "description": "Recupera la oferta pendiente sin duplicarla o busca un nuevo candidato para un cupo agotado que todavía no comienza.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"$ref": "#/components/parameters/V1Id"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/VersionRequest"}, "example": {"version": 3}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 3, "serverNow": 1797422400000, "cita_id": "CIT-0068", "estado": "cancelada", "recovery": "open", "offer": {"id": "CIT-0068:PAC-022", "paciente_id": "PAC-022"}, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "No quedan candidatos elegibles", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
+    "/api/v1/offers/{id}/response": {
+      "post": {
+        "tags": ["Operaciones"], "operationId": "replyToOffer",
+        "summary": "Responder una oferta",
+        "description": "La respuesta debe corresponder a la oferta vigente. Rechazar o registrar que no hubo respuesta pasa al siguiente candidato.",
+        "parameters": [{"$ref": "#/components/parameters/WriteWorkspace"}, {"$ref": "#/components/parameters/OfferId"}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ReplyRequest"}, "example": {"version": 3, "reply": "rejected"}}}},
+        "responses": {
+          "200": {"description": "Operación procesada", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MutationResult"}, "example": {"data": {"workspace": "22222222-2222-4222-8222-222222222222", "version": 4, "serverNow": 1797422400000, "cita_id": "CIT-0068", "estado": "cancelada", "recovery": "open", "offer": {"id": "CIT-0068:PAC-014", "paciente_id": "PAC-014"}, "replacement": null}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "413": {"$ref": "#/components/responses/V1Error413"},
+          "415": {"$ref": "#/components/responses/V1Error415"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"},
+          "422": {"description": "El cupo alcanzó su hora de inicio", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
+        }
+      }
+    },
     "/api/agenda": {
       "parameters": [
         { "$ref": "#/components/parameters/Workspace" },
@@ -349,6 +535,8 @@
   },
   "components": {
     "parameters": {
+      "WriteWorkspace": {"name": "workspace", "in": "query", "required": true, "schema": {"type": "string", "format": "uuid"}, "description": "UUID v4 devuelto por el reinicio."},
+      "OfferId": {"name": "id", "in": "path", "required": true, "example": "CIT-0068:PAC-022", "schema": {"type": "string"}, "description": "Identificador completo de la oferta pendiente."},
       "V1Desde": {"name": "desde", "in": "query", "description": "Primer día incluido. Omítelo para incluir todas las fechas anteriores.", "schema": {"type": "string", "format": "date"}},
       "V1Hasta": {"name": "hasta", "in": "query", "description": "Último día incluido. Omítelo para incluir todas las fechas posteriores.", "schema": {"type": "string", "format": "date"}},
       "V1Group": {"name": "group", "in": "query", "schema": {"type": "string", "enum": ["scheduled", "confirmed", "history"], "default": "scheduled"}},
@@ -368,6 +556,8 @@
       "Workspace": { "name": "workspace", "in": "query", "description": "UUID v4 de una sesión existente. Déjalo vacío al iniciar una sesión nueva.", "schema": { "type": "string", "format": "uuid" } }
     },
     "responses": {
+      "V1Error413": {"description": "Cuerpo mayor de 2048 bytes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
+      "V1Error415": {"description": "Se requiere application/json", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
       "V1Error400": {"description": "Parámetros inválidos o repetidos", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
       "V1Error404": {"description": "Sesión, cita o cupo inexistente", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
       "V1Error405": {"description": "Método no permitido", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
@@ -380,6 +570,13 @@
       }
     },
     "schemas": {
+      "ResetRequest": {"type": "object", "required": ["workspace"], "properties": {"workspace": {"type": "string", "format": "uuid", "description": "UUID v4 nuevo en minúsculas. Genera uno con crypto.randomUUID() y consérvalo para los reintentos."}, "at": {"type": "string", "pattern": "^2026-12-1[678] ([01]\\d|2[0-3]):[0-5]\\d$", "description": "Minuto de la simulación, hora local.", "default": "2026-12-16 12:00"}}, "additionalProperties": false},
+      "ClockRequest": {"type": "object", "required": ["version", "at"], "properties": {"version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "at": {"type": "string", "pattern": "^2026-12-1[678] ([01]\\d|2[0-3]):[0-5]\\d$", "description": "Minuto de la simulación, hora local."}}, "additionalProperties": false},
+      "VersionRequest": {"type": "object", "required": ["version"], "properties": {"version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}}, "additionalProperties": false},
+      "ReplyRequest": {"type": "object", "required": ["version", "reply"], "properties": {"version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "reply": {"type": "string", "enum": ["accepted", "rejected", "unanswered"]}}, "additionalProperties": false},
+      "ClockResult": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["workspace", "version", "serverNow", "clock"], "properties": {"workspace": {"type": "string", "format": "uuid"}, "version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "serverNow": {"type": "integer"}, "clock": {"type": "object", "properties": {"at": {"$ref": "#/components/schemas/HoraSimulada"}, "startedAt": {"type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix."}, "day": {"type": "string", "format": "date", "description": "Último día procesado."}}}}}}},
+      "MutationResult": {"type": "object", "required": ["data"], "properties": {"data": {"type": "object", "required": ["workspace", "version", "serverNow", "cita_id", "estado", "recovery", "offer", "replacement"], "properties": {"workspace": {"type": "string", "format": "uuid"}, "version": {"type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Vuelve a consultar la sesión ante un conflicto."}, "serverNow": {"type": "integer"}, "cita_id": {"type": "string"}, "estado": {"$ref": "#/components/schemas/EstadoCita"}, "recovery": {"enum": ["late", "open", "exhausted", "assigned", null]}, "offer": {"anyOf": [{"type": "object", "required": ["id", "paciente_id"], "properties": {"id": {"type": "string"}, "paciente_id": {"type": "string"}}}, {"type": "null"}]}, "replacement": {"type": ["string", "null"]}}}}},
+
       "ReadMetadata": {"type": "object", "required": ["version", "serverNow"], "properties": {"version": {"type": "integer", "minimum": 0}, "serverNow": {"type": "integer", "minimum": 0, "description": "Tiempo Unix del servidor en milisegundos."}}},
       "PageInfo": {"type": "object", "required": ["page", "limit", "total"], "properties": {"page": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "total": {"type": "integer", "minimum": 0}}},
       "AppointmentPageInfo": {"allOf": [{"$ref": "#/components/schemas/PageInfo"}, {"type": "object", "required": ["counts"], "properties": {"counts": {"type": "object", "required": ["scheduled", "confirmed", "history"], "properties": {"scheduled": {"type": "integer", "minimum": 0}, "confirmed": {"type": "integer", "minimum": 0}, "history": {"type": "integer", "minimum": 0}}}}}]},
