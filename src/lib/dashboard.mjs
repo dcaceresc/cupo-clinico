@@ -1,6 +1,7 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { absenceTime, reference, initialState, earliestAction, respond, routes, statusLabels, transition, waitingOrder } from './agenda.mjs'
+import { offlineSession } from './offline-session.mjs'
+import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -51,15 +52,20 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
 const pill = (status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
 const asDate = (date) => date.slice(0, 10).split('-').reverse().join('/')
 const asDateTime = date => `${asDate(date)} ${date.slice(11, 16)}`
-let state = restore()
+const localSession = offline && offlineSession(data, storageKey, availableStorage(), navigator.locks)
+let state = offline ? localSession.initial : restore()
+let serverOrigin = 0
+// El contador solo extrapola la hora recibida. Las acciones se resuelven en el servidor.
+const clockNow = () => offline ? Date.now() : serverOrigin + performance.now()
+const clockTime = () => simulatedTime(state.clock, clockNow())
 let appointmentGroup = 'scheduled'
 let showingSlots = false
 const offerDialog = $('offer-dialog')
 const dayInput = $('agenda-day')
-const today = reference.slice(0, 10)
-let selectedDay = today
+const simulatedDay = () => clockTime().slice(0, 10)
+let selectedDay
 
-function setDay(day = today) {
+function setDay(day = simulatedDay()) {
   selectedDay = day
   dayInput.value = day
   $('previous-day').disabled = day === dayInput.min
@@ -68,10 +74,10 @@ function setDay(day = today) {
 
 setDay()
 
-function params() {
+function params(day = selectedDay) {
   const query = new URLSearchParams({
-    group: appointmentGroup, page: page + 1, limit: pageSize,
-    desde: selectedDay, hasta: selectedDay,
+    group: appointmentGroup, page: day === selectedDay ? page + 1 : 1, limit: pageSize,
+    desde: day, hasta: day,
   })
   if (workspace) query.set('workspace', workspace)
   for (const id of ['specialty', 'professional', 'box', 'patient-search']) {
@@ -84,27 +90,32 @@ let page = 0
 let waitingPage = 0
 let focusedAppointment
 
+function availableStorage() {
+  try {
+    return localStorage
+  } catch {
+    return null
+  }
+}
+
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey))
-    if (!offline) { workspace = typeof saved === 'string' ? saved : undefined; return initialState(data) }
-    if (saved && Array.isArray(saved.agenda) && Array.isArray(saved.waiting) && Array.isArray(saved.events)
-      && saved.recoveries && typeof saved.recoveries === 'object') return saved
+    if (typeof saved === 'string') workspace = saved
   } catch {
-    // La demo también funciona sin almacenamiento del navegador.
+    // Sin almacenamiento la sesión permanece en memoria.
   }
   return initialState(data)
 }
 
-function save() {
+function saveWorkspace() {
   try {
-    if (workspace || offline) {
-      localStorage.setItem(storageKey, JSON.stringify(offline ? state : workspace))
-      if (workspace) rememberWorkspace(workspace)
-    }
-    else localStorage.removeItem(storageKey)
+    if (workspace) {
+      localStorage.setItem(storageKey, JSON.stringify(workspace))
+      rememberWorkspace(workspace)
+    } else localStorage.removeItem(storageKey)
   } catch {
-    // Los cambios permanecen en memoria mientras la página siga abierta.
+    // La sesión permanece en memoria mientras la página siga abierta.
   }
 }
 
@@ -113,7 +124,6 @@ function announce(message) {
 }
 
 function change(message) {
-  save()
   render()
   announce(message)
 }
@@ -143,11 +153,14 @@ function feedback(message = '') {
 function receive(payload) {
   view = payload
   if (!offline) {
+    serverOrigin = payload.serverNow - performance.now()
     state = payload.state
     version = payload.version
     workspace = payload.workspace
   }
-  if (payload.appointment) focusedAppointment = payload.appointment
+  if (payload.appointment && payload.appointment.cita_id === focusedAppointment?.cita_id) {
+    focusedAppointment = payload.appointment
+  }
   for (const [id, values] of Object.entries(view.filters)) {
     if ($(id).options.length === 1) {
       for (const value of values) $(id).add(new Option(value, value))
@@ -162,20 +175,38 @@ async function sync() {
   $('pages-caption').textContent = 'Cargando citas…'
   $('next').disabled = $('prev').disabled = true
   try {
-    if (offline) receive(snapshot(state)(parseQuery(params())))
-    else {
-      const response = await fetch('/api/agenda?' + params())
+    const detailId = $('appointment-detail').open ? focusedAppointment.cita_id : undefined
+    const query = params()
+    const followDay = !view || selectedDay === state.clock?.day
+    if (offline) {
+      const result = await localSession.run()
+      if (id !== requestId) return
+      state = result.state
+      receive(snapshot(state)(parseQuery(query), detailId))
+    } else {
+      if (detailId) query.set('appointment', detailId)
+      const response = await fetch('/api/agenda?' + query)
       const payload = await response.json()
       if (id !== requestId) return
       if (response.status === 404 && workspace) {
         workspace = undefined
-        save()
+        saveWorkspace()
         return sync()
       }
       if (!response.ok) throw new Error(payload.message)
       receive(payload)
     }
+    // Al volver de una pestaña suspendida puede haber cambiado el día de la simulación.
+    if (followDay && selectedDay !== simulatedDay()) {
+      setDay()
+      page = 0
+      return sync()
+    }
     render()
+    if (detailId && $('appointment-detail').open) {
+      if (view.appointment) renderDetail()
+      else $('appointment-detail').close()
+    }
   } catch (error) {
     if (id !== requestId) return
     $('pages-caption').textContent = 'Agenda no disponible'
@@ -189,36 +220,45 @@ function refresh() {
   loading = sync()
 }
 
-async function perform(input, trigger) {
-  if (busy || $('profile').value !== 'secretaria') return false
+async function perform(input, trigger, fresh = false) {
+  const clockChange = ['clock', 'tick'].includes(input.action)
+  if (busy || (!clockChange && $('profile').value !== 'secretaria')) return false
   busy = true
-  const controls = trigger.closest('dialog').querySelectorAll('button:enabled, input:enabled')
+  const controls = trigger.closest('dialog')?.querySelectorAll('button:enabled, input:enabled, select:enabled') ?? []
   trigger.setAttribute('aria-busy', 'true')
   controls.forEach(control => { control.disabled = true })
   $('profile').disabled = true
   feedback()
   try {
     await loading
+    const day = input.action === 'clock' ? input.at.slice(0, 10) : undefined
+    const query = params(day)
     if (offline) {
-      const changed = input.action === 'respond'
-        ? respond(state, input.id, input.reply, input.at)
-        : transition(state, input.id, input.status, input.at)
-      if (changed) receive(snapshot(state)(parseQuery(params()), input.id))
-      return changed
+      const result = await localSession.run(input, fresh)
+      if (!result.accepted) {
+        await sync()
+        if (result.conflict) feedback('La agenda cambió en otra pestaña. Revisa el estado actualizado.')
+        return false
+      }
+      requestId++
+      state = result.state
+      receive(snapshot(state)(parseQuery(query), input.id))
+      return true
     }
-    const query = params()
+    if (fresh) query.delete('workspace')
     const response = await fetch('/api/agenda?' + query, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, version }),
+      body: JSON.stringify({ ...input, version: fresh ? 0 : version }),
     })
     const payload = await response.json()
-    if (response.status === 409) await sync()
+    if (response.status === 409 || response.status === 422) await sync()
     if (!response.ok) throw new Error(payload.message)
-    const filtersChanged = query.toString() !== params().toString()
+    const filtersChanged = !fresh && query.toString() !== params(day).toString()
     requestId++
+    const newSession = workspace !== payload.workspace
     receive(payload)
-    save()
+    if (newSession) saveWorkspace()
     if (filtersChanged) await sync()
     return true
   } catch (error) {
@@ -229,6 +269,7 @@ async function perform(input, trigger) {
     controls.forEach(control => { control.disabled = false })
     busy = false
     $('profile').disabled = false
+    displayTime()
   }
 }
 
@@ -275,12 +316,12 @@ function renderOffers() {
   const body = `<div class="callout" role="status">
       <strong>Oferta en curso · ${esc(finalOffer.paciente_id)}</strong>
       <p>Prioridad ${esc(finalOffer.priority.toLowerCase())} · Ingreso ${asDate(esc(finalOffer.entered))}</p></div>
-      <label class="date-field">Fecha y hora de respuesta
-      <input id="reply-time" required type="datetime-local" value="${esc(finalOffer.at.replace(' ', 'T'))}" min="${esc(finalOffer.at.replace(' ', 'T'))}" max="${esc(appointment.fecha_hora.replace(' ', 'T'))}"></label>
+      ${clockCaption}
       <div class="reply-actions">${$('reply-buttons').innerHTML}</div>`
   $('offers').innerHTML = `
     <div class="flex items-center gap-3 py-4"><span class="metric-icon">${icon('clock')}</span><div><strong>${asDate(appointment.fecha_hora)} · ${esc(appointment.fecha_hora.slice(11))} · ${esc(appointment.especialidad)}</strong><small>${esc(id)} · Box ${esc(appointment.box)} · ${esc(appointment.duracion_min)} min</small></div></div>
     ${body}`
+  displayTime()
 }
 
 function selectSlots(active) {
@@ -453,6 +494,8 @@ for (const [name, draw] of Object.entries({ reminders: renderReminders, history:
 
 function render() {
   if (!view) return
+  $('simulation-clock').disabled = false
+  displayTime()
   renderAgenda()
   updateSlots()
   if (offerDialog.open) renderOffers()
@@ -500,33 +543,43 @@ function selectView(view) {
 
 }
 
-function updateAbsenceAction() {
-  const button = $('detail').querySelector('[data-status="no_asistio"]')
-  if (!button) return
-  const selected = $('action-time').value.replace('T', ' ')
-  const at = absenceTime(focusedAppointment, selected)
-  const label = $('btn-no_asistio').content.querySelector('.btn-label').textContent
-  button.querySelector('.btn-label').textContent = at !== selected
-    ? `${label} al finalizar · ${asDate(at)} ${at.slice(11)}`
-    : label
+const clockCaption = '<p class="callout mt-4">Hora simulada · <time class="font-bold tabular-nums" data-clock></time></p>'
+const currentMinute = () => clockTime().slice(0, 16)
+
+function displayTime() {
+  const time = clockTime()
+  for (const element of document.querySelectorAll('[data-clock]')) {
+    element.textContent = asDate(time) + ' ' + time.slice(11)
+  }
+  if (busy) return
+  const buttons = $('detail').querySelectorAll('[data-status]')
+  if (!buttons.length) return
+  const minimum = earliestAction(state, focusedAppointment)
+  const absenceStart = manualAbsenceStart(focusedAppointment)
+  const closeAt = automaticCloseTime(focusedAppointment)
+  for (const button of buttons) {
+    const status = button.dataset.status
+    button.disabled = time < minimum || (status === 'no_asistio' && time < absenceStart)
+      || (closeAt !== null && time >= closeAt)
+    const label = $('btn-' + status).content.querySelector('.btn-label').textContent
+    const limit = status === 'no_asistio' ? absenceStart : minimum
+    button.querySelector('.btn-label').textContent = time < limit ? `${label} desde ${asDateTime(limit)}` : label
+  }
 }
 
 function renderDetail(feedback = '') {
   const row = focusedAppointment
   const date = row.fecha_hora
-  const actions = routes[row.estado] || []
+  const statuses = routes[row.estado] || []
   const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
-  const start = earliestAction(state, row).replace(' ', 'T')
   $('detail').innerHTML = `<div class="detail-body p-6"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
     ${pill(row.estado)}${flags}
-    ${actions.length ? `<label class="date-field">Fecha y hora del registro
-      <input id="action-time" required type="datetime-local" value="${start}" min="${start}"></label>` : ''}
-    ${actions.length ? `<div class="detail-actions">${actions.map(status => actionButton(status)).join('')}</div>` : ''}
+    ${statuses.length ? clockCaption : ''}
+    ${statuses.length ? `<div class="detail-actions">${statuses.map(status => actionButton(status)).join('')}</div>` : ''}
     <p class="feedback" role="status">${esc(feedback)}</p></div>`
-  updateAbsenceAction()
+  displayTime()
 }
 
-$('detail').addEventListener('input', updateAbsenceAction)
 $('appointment-detail').addEventListener('cancel', event => {
   if (busy) event.preventDefault()
 })
@@ -568,7 +621,7 @@ $('next-day').addEventListener('click', () => {
   dayInput.stepUp()
   changeDay()
 })
-$('today').addEventListener('click', () => showDay(today))
+$('today').addEventListener('click', () => showDay(simulatedDay()))
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
 $('agenda-clear').addEventListener('click', () => {
   clearFilters('agenda')
@@ -604,7 +657,7 @@ $('reset-demo').addEventListener('click', async () => {
   const cancelButton = $('btn-cancel').content.firstElementChild
   const { isConfirmed } = await Swal.fire({
     title: '¿Reiniciar la demo?',
-    text: 'Se iniciará una nueva sesión con la agenda original. Las ofertas actuales dejarán de aparecer en el historial y se limpiarán los filtros.',
+    text: 'Se restaurará la agenda original y el reloj comenzará a correr el 16 de diciembre a las 12:00. Se limpiarán los filtros y el historial visible de ofertas.',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     showCancelButton: true,
     cancelButtonText: cancelButton.innerHTML,
@@ -619,27 +672,19 @@ $('reset-demo').addEventListener('click', async () => {
     },
   })
   if (!isConfirmed) return
-  await loading
-  if (offline && state.events.length) {
-    try {
-      localStorage.setItem(storageKey + '-archive-' + Date.now(), JSON.stringify(state))
-    } catch {
-      feedback('No se pudo archivar esta sesión en el navegador.')
-      return
-    }
-  }
-  workspace = undefined
-  version = 0
-  feedback()
-  state = initialState(data)
+  const started = await perform({ action: 'clock', at: reference }, $('reset-demo'), true)
+  if (!started) return
+  resetNavigation()
+  refresh()
+  announce('Demo reiniciada.')
+})
+
+function resetNavigation() {
   appointmentGroup = 'scheduled'
   setDay()
   for (const name of ['agenda', 'waiting', 'history', 'reminders']) clearFilters(name)
   selectProfile()
-  save()
-  refresh()
-  announce('Demo reiniciada.')
-})
+}
 $('rows').addEventListener('click', (event) => {
   const button = event.target.closest('[data-appointment]')
   if (!button) return
@@ -652,24 +697,7 @@ $('detail').addEventListener('click', async (event) => {
   const status = trigger?.dataset.status
   if (!status || busy) return
   const row = focusedAppointment
-  const field = $('action-time')
-  if (field.validity.rangeUnderflow) {
-    const minimum = field.min.replace('T', ' ')
-    const reason = status === 'atendida'
-      ? 'La atención debe registrarse desde el inicio programado y después de la llegada o en el mismo minuto.'
-      : 'El registro no puede ser anterior a la creación o al último cambio de la cita.'
-    $('detail').querySelector('.feedback').textContent = `${reason} Hora mínima: ${asDate(minimum)} ${minimum.slice(11)}.`
-    return
-  }
-  if (!field.reportValidity()) return
-  const selected = field.value.replace('T', ' ')
-  const at = status === 'no_asistio' ? absenceTime(row, selected) : selected
-  if (status === 'no_asistio' && at <= row.fecha_hora) {
-    $('detail').querySelector('.feedback').textContent =
-      `La cita comienza el ${asDate(row.fecha_hora)} a las ${row.fecha_hora.slice(11)}. Selecciona una hora posterior al inicio de la cita.`
-    return
-  }
-  const changed = await perform({ action: 'transition', id: row.cita_id, status, at }, trigger)
+  const changed = await perform({ action: 'transition', id: row.cita_id, status }, trigger)
   if (!changed) {
     $('detail').querySelector('.feedback').textContent = $('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.'
     return
@@ -693,11 +721,9 @@ $('offers').addEventListener('click', async (event) => {
   const trigger = event.target.closest('[data-reply]')
   const reply = trigger?.dataset.reply
   if (!reply || busy) return
-  const time = $('reply-time')
-  if (!time.reportValidity()) return
   const id = offerDialog.dataset.slotId
   $('offer-feedback').textContent = ''
-  const changed = await perform({ action: 'respond', id, reply, at: time.value.replace('T', ' ') }, trigger)
+  const changed = await perform({ action: 'respond', id, reply }, trigger)
   if (!changed) {
     $('offer-feedback').textContent = $('api-feedback').textContent || 'No se pudo registrar la respuesta. Revisa la hora de la oferta.'
     return
@@ -714,5 +740,93 @@ $('offers').addEventListener('click', async (event) => {
   else if (view.slots.length) $('slots-tab').focus({ preventScroll: true })
   else $('patient-search').focus({ preventScroll: true })
 })
+const clockDialog = $('clock-dialog')
+const clockValue = () => $('clock-day').value + ' ' + $('clock-time').value
+
+function updateClockForm() {
+  const at = clockValue()
+  const current = currentMinute()
+  const hasSession = state.clock || state.events.length
+  const rewind = Boolean(hasSession && at < current) || state.events.some(item => item.at.slice(0, 16) > at)
+  $('clock-rewind').hidden = !rewind
+  $('clock-confirm').required = rewind
+  $('clock-forward').hidden = !rewind && (!view.nextCloseAt || at < view.nextCloseAt)
+  return rewind
+}
+
+$('simulation-clock').addEventListener('click', () => {
+  if (busy) return
+  const at = currentMinute()
+  $('clock-day').value = at.slice(0, 10)
+  $('clock-time').value = at.slice(11)
+  $('clock-confirm').checked = false
+  $('clock-feedback').textContent = ''
+  updateClockForm()
+  clockDialog.showModal()
+})
+$('clock-form').addEventListener('input', event => {
+  if (event.target !== $('clock-confirm')) $('clock-confirm').checked = false
+  updateClockForm()
+})
+$('clock-cancel').addEventListener('click', () => clockDialog.close())
+clockDialog.addEventListener('cancel', event => {
+  if (busy) event.preventDefault()
+})
+$('clock-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  if (busy) return
+  const fresh = updateClockForm()
+  if (fresh && !$('clock-confirm').reportValidity()) return
+  const changed = await perform({ action: 'clock', at: clockValue() }, $('clock-apply'), fresh)
+  if (!changed) {
+    $('clock-feedback').textContent = $('api-feedback').textContent || 'No se pudo ajustar el reloj.'
+    return
+  }
+  clockDialog.close()
+  setDay()
+  if (fresh) {
+    resetNavigation()
+    refresh()
+    announce('Reloj actualizado.')
+  } else change('Reloj actualizado.')
+})
+
+let retryAfter = 0
+async function tick() {
+  if (!state.clock) return
+  displayTime()
+  if (busy || !view || Date.now() < retryAfter) return
+  const at = currentMinute()
+  const closing = view.nextCloseAt && view.nextCloseAt <= at
+  if (!closing && at.startsWith(state.clock.day) && !view.slots.some(row => row.fecha_hora <= at)) return
+  const expiringOffer = offerDialog.open && view.slots.some(row => row.cita_id === offerDialog.dataset.slotId && row.fecha_hora <= at)
+  const followDay = selectedDay === state.clock.day && !at.startsWith(selectedDay)
+  const detailOpen = $('appointment-detail').open
+  const id = detailOpen ? focusedAppointment.cita_id : undefined
+  if (await perform({ action: 'tick', id }, $('simulation-clock'))) {
+    change('Agenda actualizada según la hora simulada.')
+    if (followDay && selectedDay !== simulatedDay()) showDay(simulatedDay())
+    if (expiringOffer) showOutcome('La oferta venció al comenzar la cita.')
+    if (detailOpen && $('appointment-detail').open) renderDetail()
+  } else retryAfter = Date.now() + 10_000
+}
+
+function scheduleTick() {
+  const elapsed = state.clock ? Math.max(0, clockNow() - state.clock.startedAt) : 0
+  setTimeout(() => {
+    tick()
+    scheduleTick()
+  }, 1000 - elapsed % 1000)
+}
+
 selectProfile()
 refresh()
+loading.then(tick)
+scheduleTick()
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && !busy && (offline || workspace)) refresh()
+})
+
+if (offline) window.addEventListener('storage', event => {
+  if (event.key === storageKey && !busy) refresh()
+})

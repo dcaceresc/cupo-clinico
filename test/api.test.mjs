@@ -121,3 +121,32 @@ test('R1: reject early attendance without consuming the session version', async 
     await rm(directory, { recursive: true, force: true })
   }
 })
+
+test('R1/R2: persist the clock and reject rewinds without changing the session', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'cupo-clock-'))
+  try {
+    const store = fileStore(directory)
+    const url = 'http://localhost/api/agenda'
+    const post = (workspace, body) => agendaAPI(store)(new Request(workspace ? url + '?workspace=' + workspace : url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }))
+    const response = await post(null, { action: 'clock', at: '2026-12-17 08:55', version: 0 })
+    assert.equal(response.status, 200)
+    const { workspace, state, version } = await response.json()
+    assert.equal(state.clock.at, '2026-12-17 08:55')
+    assert.ok(state.events.some(item => item.appointment === 'CIT-0049'))
+    assert.equal((await post(workspace, { action: 'clock', at: '2026-12-16 08:00', version })).status, 422)
+    assert.equal((await post(workspace, { action: 'tick', version: 0 })).status, 409)
+    const resumed = await agendaAPI(store)(new Request(url + '?workspace=' + workspace))
+    const saved = await resumed.json()
+    assert.equal(saved.version, version)
+    assert.deepEqual(saved.state.clock, state.clock)
+    const updated = await post(workspace, { action: 'tick', version })
+    assert.equal(updated.status, 200)
+    assert.deepEqual((await updated.json()).state.events, state.events)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

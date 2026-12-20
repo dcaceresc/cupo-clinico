@@ -1,4 +1,6 @@
 export const reference = '2026-12-16 12:00'
+const firstMinute = '2026-12-16 00:00'
+const lastMinute = '2026-12-18 23:59'
 export const priority = { Alta: 0, Media: 1, Baja: 2 }
 const occupiesTime = (row) => !['cancelada', 'no_asistio'].includes(row.estado)
 const actor = 'Secretaria'
@@ -14,9 +16,14 @@ const minute = 60_000
 export const stamp = (value) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
 const end = (appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
 
-export function absenceTime(appointment, selected) {
-  if (selected !== reference || selected > appointment.fecha_hora) return selected
-  return new Date(end(appointment)).toISOString().slice(0, 16).replace('T', ' ')
+const localTime = milliseconds => new Date(milliseconds).toISOString().slice(0, 19).replace('T', ' ')
+export const manualAbsenceStart = row => localTime(stamp(row.fecha_hora) + minute).slice(0, 16)
+
+// El tiempo transcurrido permite recuperar los segundos al recargar o volver de una pestaña suspendida.
+export function simulatedTime(clock, now = Date.now()) {
+  if (!clock) return reference + ':00'
+  const elapsed = Math.max(0, now - clock.startedAt)
+  return localTime(Math.min(stamp(clock.at) + elapsed, stamp(lastMinute) + 59_000))
 }
 
 export function initialState(data) {
@@ -63,17 +70,17 @@ export function slotOccupied(state, appointment) {
 }
 
 function validTime(at) {
-  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at)
+  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(at)
     && Number.isFinite(stamp(at))
-    && new Date(stamp(at)).toISOString().slice(0, 16).replace('T', ' ') === at
-    && stamp(at) >= stamp(reference)
+    && localTime(stamp(at)).slice(0, at.length) === at
+    && at >= firstMinute
 }
 
 export function earliestAction(state, appointment) {
   const id = appointment.cita_id
   // La aceptación se registra en la cita cancelada, incluso en reemplazos sucesivos.
   const parent = id.endsWith('-R') && state.recoveries[id.slice(0, -2)]
-  let minimum = parent?.offers?.at(-1)?.respondedAt ?? reference
+  let minimum = parent?.offers?.at(-1)?.respondedAt ?? firstMinute
   if (appointment.estado === 'llego' && appointment.fecha_hora > minimum) minimum = appointment.fecha_hora
   return state.events.reduce((latest, event) =>
     event.appointment === id && event.at > latest ? event.at : latest, minimum)
@@ -99,7 +106,7 @@ function offerNext(state, appointment, recovery, at) {
 export function cancel(state, id, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!appointment || !routes[appointment.estado]?.includes('cancelada') || state.recoveries[id]
-      || !validTime(at) || at < earliestAction(state, appointment)) {
+      || !validTime(at) || at < earliestAction(state, appointment) || at >= automaticCloseTime(appointment)) {
     return false
   }
   appointment.estado = 'cancelada'
@@ -164,8 +171,74 @@ export function transition(state, id, next, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!routes[appointment?.estado]?.includes(next) || !validTime(at) || at < earliestAction(state, appointment)) return false
   if (next === 'cancelada') return cancel(state, id, at)
-  if (next === 'no_asistio' && stamp(at) <= stamp(appointment.fecha_hora)) return false
+  const closeAt = automaticCloseTime(appointment)
+  if (closeAt && at >= closeAt) return false
+  if (next === 'no_asistio' && at < manualAbsenceStart(appointment)) return false
+  return recordStatus(state, appointment, next, at)
+}
+
+function recordStatus(state, appointment, next, at) {
   appointment.estado = next
   event(state, appointment, at, statusLabels[next], appointment.paciente_id)
   return true
+}
+
+export function configureClock(state, at, now = Date.now()) {
+  if (!validTime(at) || at.length !== 16 || at > lastMinute) return false
+  const current = state.clock && simulatedTime(state.clock, now).slice(0, 16)
+  if ((current && at < current) || state.events.some(item => item.at.slice(0, 16) > at)) return false
+  // Volver a aceptar el minuto actual no debe devolver el reloj al segundo cero.
+  if (at !== current) state.clock = { at, startedAt: now }
+  return advanceClock(state, now)
+}
+
+export function automaticCloseTime(row) {
+  if (!['agendada', 'confirmada'].includes(row.estado)) return null
+  return localTime(end(row)).slice(0, 16)
+}
+
+export function advanceClock(state, now = Date.now()) {
+  if (!state.clock) return false
+  const at = simulatedTime(state.clock, now).slice(0, 16)
+  const day = at.slice(0, 10)
+  for (const row of state.agenda) {
+    if (state.recoveries[row.cita_id]?.status === 'open' && row.fecha_hora <= at) {
+      discardOffer(state, row, state.recoveries[row.cita_id], row.fecha_hora)
+    }
+    const closeAt = automaticCloseTime(row)
+    if (!closeAt || closeAt > at) continue
+    if (row.estado === 'agendada') {
+      row.estado = 'cancelada'
+      event(state, row, closeAt, 'Cita cancelada por falta de confirmación', row.paciente_id)
+    } else if (row.estado === 'confirmada') {
+      recordStatus(state, row, 'no_asistio', closeAt)
+    }
+  }
+  state.clock.day = day
+  return true
+}
+
+const actions = {
+  tick: state => Boolean(state.clock),
+  clock: (state, input, now) => configureClock(state, input.at, now),
+  cancel: (state, input) => cancel(state, input.id, input.at ?? reference),
+  respond: (state, input) => respond(state, input.id, input.reply, input.at),
+  transition: (state, input) => transition(state, input.id, input.status, input.at ?? reference),
+}
+
+export const knownAction = name => Object.hasOwn(actions, name)
+
+// Resolver vencimientos y operaciones con el mismo instante, incluso si la acción se rechaza.
+export function processAgenda(state, input, now = Date.now()) {
+  const previousDay = state.clock?.day
+  const eventCount = state.events.length
+  if (state.clock) advanceClock(state, now)
+  let changed = previousDay !== state.clock?.day || eventCount !== state.events.length
+  if (!input) return { changed, accepted: true }
+  const timed = state.clock && input.action !== 'clock'
+    ? { ...input, at: simulatedTime(state.clock, now) }
+    : input
+  const accepted = actions[input.action](state, timed, now)
+  if (accepted && input.action !== 'tick') changed = true
+  return { changed, accepted }
 }

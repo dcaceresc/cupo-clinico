@@ -1,23 +1,17 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import data from '../src/data/demo.json' with { type: 'json' }
-import { cancel, initialState, respond, transition } from '../src/lib/agenda.mjs'
+import { initialState, knownAction, processAgenda } from '../src/lib/agenda.mjs'
 import { agendaReader, parseQuery } from '../src/lib/agenda-query.mjs'
 import { fileStore, redisStore } from './store.mjs'
 
 const headers = { 'Cache-Control': 'no-store' }
 const reply = (body, status = 200) => Response.json(body, { status, headers })
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
-const actions = {
-  cancel: (state, input) => cancel(state, input.id, input.at),
-  respond: (state, input) => respond(state, input.id, input.reply, input.at),
-  transition: (state, input) => transition(state, input.id, input.status, input.at),
-}
-
 const snapshot = agendaReader(data)
 const initial = snapshot(initialState(data))
 
-export function agendaAPI(store) {
+export function agendaAPI(store, now = Date.now) {
   // Reutilizar la sesión solo si su contenido serializado coincide, incluso con escrituras concurrentes.
   let cached
   return async function handle(request) {
@@ -25,7 +19,8 @@ export function agendaAPI(store) {
     const key = params.get('workspace')
     const query = parseQuery(params)
     if (!query) return reply({ message: 'Revisa las fechas, el grupo y la paginación.' }, 400)
-    if (request.method === 'GET' && !key) return reply({ ...initial(query), version: 0 })
+    const appointment = params.get('appointment') ?? undefined
+    if (request.method === 'GET' && !key) return reply({ ...initial(query, appointment), version: 0, serverNow: now() })
     if (key && !idPattern.test(key)) return reply({ message: 'Identificador de sesión inválido.' }, 400)
     if (request.method === 'GET' || request.method === 'POST') {
       if (!store) return reply({ message: 'Configura el almacenamiento de la API.' }, 503)
@@ -34,40 +29,50 @@ export function agendaAPI(store) {
     }
 
     try {
-      const before = key ? await store.read(key) : null
-      if (key && !before) return reply({ message: 'Sesión de demostración inexistente.' }, 404)
-      if (request.method === 'GET' && cached?.raw === before)
-        return reply({ workspace: key, version: cached.version, ...cached.read(query) })
-      const record = before ? JSON.parse(before) : { state: initialState(data), version: 0 }
-      if (request.method === 'GET') {
-        cached = { raw: before, version: record.version, read: snapshot(record.state) }
-        return reply({ workspace: key, version: cached.version, ...cached.read(query) })
-      }
-      if (!(request.headers.get('content-type') || '').startsWith('application/json')) {
-        return reply({ message: 'Usa application/json.' }, 415)
-      }
-      const raw = await request.text()
-      if (raw.length > 2_048) return reply({ message: 'Solicitud demasiado grande.' }, 413)
       let input
-      try {
-        input = JSON.parse(raw)
-      } catch {
-        return reply({ message: 'JSON inválido.' }, 400)
+      if (request.method === 'POST') {
+        if (!(request.headers.get('content-type') || '').startsWith('application/json')) {
+          return reply({ message: 'Usa application/json.' }, 415)
+        }
+        const raw = await request.text()
+        if (raw.length > 2_048) return reply({ message: 'Solicitud demasiado grande.' }, 413)
+        try {
+          input = JSON.parse(raw)
+        } catch {
+          return reply({ message: 'JSON inválido.' }, 400)
+        }
+        if (!input || typeof input.action !== 'string' || !knownAction(input.action)
+            || (!['clock', 'tick'].includes(input.action) && typeof input.id !== 'string')
+            || !Number.isSafeInteger(input.version)) return reply({ message: 'Acción inválida.' }, 400)
       }
-      if (!input || typeof input.action !== 'string' || !Object.hasOwn(actions, input.action)
-          || typeof input.id !== 'string'
-          || !Number.isSafeInteger(input.version)) return reply({ message: 'Acción inválida.' }, 400)
-      if (input.version !== record.version) return reply({ message: 'La agenda cambió. Revisa el estado actualizado.' }, 409)
-      if (!actions[input.action](record.state, input)) {
-        return reply({ message: 'El estado de la cita o el horario no permite este cambio.' }, 422)
-      }
+      const conflict = () => reply({ message: 'La agenda cambió. Revisa el estado actualizado.' }, 409)
+      const detailId = input?.id ?? appointment
+      // Si otra petición guarda los vencimientos primero, releer sin repetir acciones del usuario.
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const before = key ? await store.read(key) : null
+        if (key && !before) return reply({ message: 'Sesión de demostración inexistente.' }, 404)
+        const instant = now()
+        if (!input && cached?.raw === before) {
+          return reply({ workspace: key, version: cached.version, ...cached.read(query, detailId), serverNow: instant })
+        }
 
-      const workspace = key ?? randomUUID()
-      record.version++
-      if (!await store.compareAndSet(workspace, before, JSON.stringify(record))) {
-        return reply({ message: 'La agenda cambió. Revisa el estado actualizado.' }, 409)
+        const record = before ? JSON.parse(before) : { state: initialState(data), version: 0 }
+        if (input && input.version !== record.version) return conflict()
+        const { changed, accepted } = processAgenda(record.state, input, instant)
+        const workspace = key ?? randomUUID()
+        if (changed) {
+          record.version++
+          if (!await store.compareAndSet(workspace, before, JSON.stringify(record))) {
+            if (input) return conflict()
+            continue
+          }
+        }
+        if (!accepted) return reply({ message: 'El estado de la cita o el horario no permite este cambio.' }, 422)
+        const read = snapshot(record.state)
+        if (!input && !record.state.clock) cached = { raw: before, version: record.version, read }
+        return reply({ workspace, version: record.version, ...read(query, detailId), serverNow: now() })
       }
-      return reply({ workspace, version: record.version, ...snapshot(record.state)(query, input.id) })
+      return conflict()
     } catch {
       return reply({ message: 'No se pudo acceder al almacenamiento de la agenda.' }, 503)
     }

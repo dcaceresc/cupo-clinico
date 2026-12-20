@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { agendaReader, parseQuery } from '../src/lib/agenda-query.mjs'
-import { absenceTime, reference, cancel, candidates, initialState, respond, risk, transition } from '../src/lib/agenda.mjs'
+import { manualAbsenceStart, reference, cancel, candidates, initialState, respond, risk, transition } from '../src/lib/agenda.mjs'
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)))
 const data = read('../src/data/demo.json')
@@ -83,7 +83,7 @@ test('R4: skip the dermatology candidate with a conflicting appointment', () => 
 test('R1/R2: enforce transitions and keep no-show slots closed', () => {
   const state = initialState(data)
   const id = 'CIT-0049'
-  const at = '2026-12-16 14:30'
+  const at = '2026-12-16 14:29'
   assert.equal(transition(state, id, 'llego', at), false)
   assert.equal(transition(state, id, 'confirmada', at), true)
   assert.equal(transition(state, id, 'no_asistio', '2026-12-16 13:59'), false)
@@ -110,16 +110,17 @@ test('R5/R6: record unanswered calls and prevent room conflicts', () => {
   assert.equal(original(state, id + '-R'), undefined)
 })
 
-test('R2: default to the appointment end for a no-show when the demo starts early', () => {
+test('R2: allow manual no-shows strictly between the start and end', () => {
   for (const status of ['agendada', 'confirmada']) {
     const state = initialState(data)
     const row = original(state, 'CIT-0049')
     row.estado = status
-    assert.equal(absenceTime(row, '2026-12-16 14:05'), '2026-12-16 14:05')
-    assert.equal(transition(state, row.cita_id, 'no_asistio', row.fecha_hora), false)
-    const at = absenceTime(row, reference)
-    assert.equal(at, '2026-12-16 14:30')
-    assert.equal(transition(state, row.cita_id, 'no_asistio', at), true)
+    for (const time of ['13:59', '14:00', '14:30', '15:00']) {
+      assert.equal(transition(state, row.cita_id, 'no_asistio', '2026-12-16 ' + time), false)
+    }
+    const at = manualAbsenceStart(row)
+    assert.equal(at, '2026-12-16 14:01')
+    assert.ok(transition(state, row.cita_id, 'no_asistio', at))
     assert.equal(state.events[0].at, at)
     assert.deepEqual(state.recoveries, {})
   }

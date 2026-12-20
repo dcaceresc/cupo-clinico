@@ -1,4 +1,4 @@
-import { absenceCounts, reference, stamp } from './agenda.mjs'
+import { absenceCounts, automaticCloseTime, reference, stamp } from './agenda.mjs'
 
 const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(stamp(value))
   && new Date(stamp(value)).toISOString().slice(0, 10) === value
@@ -29,10 +29,14 @@ export function agendaReader(data) {
   return function snapshot(state) {
     const days = new Map()
     const slots = []
+    let nextCloseAt = null
     const report = { previous, missed: 0, reminders: [] }
     for (const row of state.agenda) {
       const { cita_id, paciente_id, fecha_hora, especialidad, box, estado } = row
       const day = fecha_hora.slice(0, 10)
+      // El reloj debe procesar también las citas que quedan fuera de la página o los filtros.
+      const closeAt = automaticCloseTime(row)
+      if (closeAt && (!nextCloseAt || closeAt < nextCloseAt)) nextCloseAt = closeAt
       if (!days.has(day)) days.set(day, [])
       days.get(day).push(row)
       if (state.recoveries[cita_id]?.status === 'open')
@@ -72,7 +76,7 @@ export function agendaReader(data) {
       const page = Math.min(filtersQuery.page, Math.max(1, Math.ceil(total / limit)))
       const start = (page - 1) * limit
       return { state: { ...state, agenda: matches.slice(start, start + limit).map(withRisk) },
-        pagination: { desde, hasta, group, page, limit, counts, total }, filters, report, slots,
+        pagination: { desde, hasta, group, page, limit, counts, total }, filters, report, slots, nextCloseAt,
         appointment: id && withRisk(state.agenda.find(row => row.cita_id === id)) }
     }
   }
