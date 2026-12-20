@@ -23,6 +23,12 @@ Usa Node.js 26.x y pnpm 12.29.0.
 - Verifica los cambios de agenda con `pnpm preview` y `dist/demo-local.html`.
 - Usa `node:test` y `node:assert/strict` en `test/*.test.ts`. Identifica la regla o criterio correspondiente, por ejemplo R4 o CA5. Cubre límites horarios, rechazos y regresiones.
 
+## PostgreSQL local
+
+- Define el esquema en `server/db/schema.ts` y versiona el SQL y los metadatos generados con `pnpm db:generate` en `drizzle/`.
+- Para cambios de base de datos, ejecuta `pnpm test:db` con la instancia de pruebas de Compose. Mantén estas pruebas en `test/db/*.test.ts` y las pruebas sin base de datos en `test/*.test.ts`.
+- Reserva `pnpm db:migrate` y `pnpm db:seed` para desarrollo. Conserva `.env.db` solo en local.
+
 ## Ramas, commits y pull requests
 
 Usa ramas descriptivas como `fix/disponibilidad-paciente`. Conserva los cambios ajenos. Agrupa cada funcionalidad con sus pruebas y documentación en un mismo commit.

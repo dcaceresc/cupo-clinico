@@ -24,6 +24,36 @@ Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de inicia
 
 Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 
+## PostgreSQL local
+
+La fase 2 comienza con el esquema y los datos de prueba de PostgreSQL 18.7. La API todavía usa archivos en desarrollo y Redis en Vercel. Para ejecutar la interfaz o las pruebas unitarias basta con los pasos de la sección anterior.
+
+Para preparar las dos bases desde cero necesitas Docker Compose y permiso para usar el motor Docker. Ejecuta los comandos desde la raíz del proyecto. El primero genera una contraseña aleatoria y conserva cualquier archivo `.env.db` existente.
+
+```sh
+test -f .env.db || (umask 077 && node -e "console.log('CUPO_DB_PASSWORD=' + require('node:crypto').randomBytes(24).toString('hex'))" > .env.db)
+pnpm db:up
+pnpm db:migrate
+pnpm db:seed
+pnpm test:db
+```
+
+Si Docker requiere privilegios, sustituye `pnpm db:up` por `sudo docker compose --env-file .env.db up -d --wait`. Ejecuta las migraciones y pruebas con tu usuario habitual.
+
+| Entorno | Base | Dirección por defecto | Persistencia |
+| --- | --- | --- | --- |
+| Desarrollo | `cupo_dev` | `127.0.0.1:55432` | Volumen de Docker |
+| Pruebas | `cupo_test` | `127.0.0.1:55433` | Temporal, se vacía al detener el contenedor |
+
+Ambas instancias usan el usuario `cupo`. Zod valida `CUPO_DB_PASSWORD` y los puertos opcionales `CUPO_DB_PORT` y `CUPO_TEST_DB_PORT`, que deben ser distintos. Conserva la contraseña mientras exista el volumen de desarrollo. Git ignora `.env.db`. Los scripts locales se conectan únicamente a la dirección de bucle local y funcionan sin credenciales de Neon.
+
+- `pnpm db:migrate` aplica en desarrollo las migraciones pendientes de `drizzle/`.
+- `pnpm db:seed` crea una plantilla en una transacción. Si existe, la conserva. Carga 132 pacientes, 153 citas y 40 entradas de espera desde `src/data/demo.json`. Los 396 registros de asistencia previos se distinguen por fila de origen para conservar las visitas repetidas de R7.
+- `pnpm test:db` aplica las migraciones y carga la plantilla en la base de pruebas. Comprueba que las filas coincidan con la demo, que la carga sea repetible y que las recuperaciones respeten los límites de cada sesión.
+- `pnpm db:down` detiene las dos instancias y conserva el volumen de desarrollo. Si Docker requiere privilegios, usa `sudo docker compose --env-file .env.db down`.
+
+Para cambiar el esquema, edita `server/db/schema.ts`, ejecuta `pnpm db:generate --name nombre_del_cambio` y revisa el SQL y los metadatos generados antes de incorporarlos al repositorio. Valida la migración con `pnpm test:db` antes de aplicarla en desarrollo.
+
 ## Configurar el reloj simulado
 
 Pulsa el reloj de la barra superior, elige un día del 16 al 18 de diciembre de 2026, ajusta la hora y los minutos y pulsa **Aceptar**. Al abrir la demo por primera vez, el reloj espera a que lo configures o reinicies la demo. Puedes comenzar por la mañana del día 16. Una vez iniciado, avanza en tiempo real desde el segundo 00, continúa al recargar y se detiene el día 18 a las 23:59:59. Volver a aceptar el minuto actual conserva los segundos transcurridos.
