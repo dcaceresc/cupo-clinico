@@ -4,26 +4,26 @@
 
 - **Todos los comentarios del código deben estar en español.** Aplica esta regla al escribir o modificar comentarios de línea, bloques y documentación en línea, incluidas las pruebas y los scripts.
 - Escribe en inglés los identificadores, nombres de archivos, pruebas y mensajes técnicos. Conserva los campos existentes de la API, como `paciente_id`. Redacta en español los textos de interfaz.
-- Usa importaciones de tipo con `import type` y extensiones `.ts` explícitas en rutas relativas de módulos TypeScript para la ejecución directa en Node.js. Usa módulos ES, dos espacios, comillas simples y TypeScript estricto sin punto y coma final. Usa PascalCase para componentes Astro, kebab-case para archivos de módulos y camelCase para funciones. No hay formateador ni linter configurados.
+- Usa importaciones de tipo con `import type` y extensiones `.ts` explícitas en rutas relativas de módulos TypeScript para la ejecución directa en Node.js. Usa módulos ES, dos espacios, comillas simples y TypeScript estricto sin punto y coma final. Usa PascalCase para componentes Astro, kebab-case para archivos de módulos y camelCase para funciones. Usa Prettier y ESLint según la configuración del repositorio.
 
 ## Estructura y reglas de negocio
 
 - Organiza páginas en `src/pages/`, componentes en `src/components/`, estilos Tailwind en `src/styles/` y recursos en `src/assets/` o `public/`.
 - Centraliza R1–R7 en `src/lib/agenda.ts` para compartir las reglas entre la API y la demo sin conexión. Mantén filtros y paginación en `src/lib/agenda-query.ts`.
 - Mantén los cálculos temporales en `src/lib/simulation-time.ts`. El servidor y la demo sin conexión proporcionan el instante a las reglas.
-- Astro expone `src/pages/api/agenda.ts` y las rutas de `src/pages/api/v1/`. Mantén el middleware de sesión en `src/middleware.ts`. `server/agenda-api.ts` conecta dependencias y `server/agenda-http.ts` gestiona HTTP. Organiza los servicios en `server/services/` y los repositorios en `server/repositories/`.
+- Astro expone las rutas de `src/pages/api/v1/`. Mantén el middleware de sesión en `src/middleware.ts`. `server/agenda-api.ts` conecta dependencias y `server/api/` gestiona HTTP. Mantén `public/openapi.json` y Scalar sincronizados con las rutas v1. Organiza los servicios en `server/services/` y los repositorios en `server/repositories/`.
 - Mantén el acceso a datos del navegador en `src/lib/dashboard/agenda-client.ts` y los módulos de interfaz en `src/lib/dashboard/`.
 
 ## Desarrollo y validación
 
 Usa Node.js 26.x y pnpm 12.29.0.
 
-- Instala con `pnpm install --frozen-lockfile` e inicia con `pnpm dev`.
-- Antes de entregar, ejecuta `pnpm check`, `pnpm test`, `pnpm build` y `pnpm run build:offline`.
-- Verifica los cambios de agenda con `pnpm preview` y `dist/demo-local.html`.
+- Instala con `pnpm install --frozen-lockfile` y prepara PostgreSQL según el README antes de iniciar con `pnpm dev`.
+- Antes de entregar, ejecuta `pnpm lint`, `pnpm run format:check`, `pnpm check`, `pnpm test`, `pnpm test:components`, `pnpm build` y `pnpm run build:offline`.
+- Verifica los cambios de agenda con `pnpm preview` y `dist/demo-local.html`. Ejecuta `pnpm test:db` antes de `pnpm test:e2e` para preparar `cupo_test`.
 - Usa `node:test` y `node:assert/strict` en `test/*.test.ts`. Identifica la regla o criterio correspondiente, por ejemplo R4 o CA5. Cubre límites horarios, rechazos y regresiones.
 
-## PostgreSQL local
+## PostgreSQL y Neon
 
 - Define el esquema en `server/db/schema.ts` y versiona el SQL y los metadatos generados con `pnpm db:generate` en `drizzle/`.
 - Para cambios de base de datos, ejecuta `pnpm test:db` con la instancia de pruebas de Compose. Mantén estas pruebas en `test/db/*.test.ts` y las pruebas sin base de datos en `test/*.test.ts`.

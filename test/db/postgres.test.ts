@@ -1,6 +1,6 @@
 import { waitingFixture } from '../../scripts/waiting-fixture.ts'
 import { writeResource } from '../../server/api/mutations.ts'
-import { resourceQuery } from '../../server/api/resources.ts'
+import { readResource, resourceQuery } from '../../server/api/resources.ts'
 import { memoryResource } from '../../src/lib/memory-resources.ts'
 import { postgresResource } from '../../server/repositories/postgres-resources.ts'
 import { resourceReader } from '../../server/services/resource-service.ts'
@@ -29,12 +29,7 @@ import data from '../../src/data/demo.json' with { type: 'json' }
 import { initialState } from '../../src/lib/agenda.ts'
 import { postgresAgendas, pruneSessions } from '../../server/repositories/postgres-agendas.ts'
 import { readTemplate } from '../../server/repositories/postgres-read.ts'
-import { storedAgendas } from '../../server/repositories/agenda-repository.ts'
-import { postgresAPI, postgresService } from '../../server/postgres-api.ts'
-import { agendaAPI } from '../../server/agenda-api.ts'
-import type { AgendaRequest } from '../../src/lib/agenda-types.ts'
-import type { AgendaResponse } from '../../src/lib/agenda-query.ts'
-
+import { postgresService } from '../../server/postgres-api.ts'
 const { db, close } = connectLocal('test')
 
 before(async () => {
@@ -140,26 +135,8 @@ test('R5: reject a recovery linked to an appointment in another session and roll
   assert.equal(await db.$count(sessions, eq(sessions.id, id)), 0)
 })
 
-function request(key?: string, input?: AgendaRequest) {
-  const url = new URL('http://localhost/api/agenda?appointment=CIT-0068')
-  if (key) url.searchParams.set('workspace', key)
-  return new Request(
-    url,
-    input && {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    },
-  )
-}
-
-async function body(response: Response): Promise<AgendaResponse> {
-  assert.equal(response.status, 200)
-  return response.json()
-}
-
 const id = 'CIT-0068'
-const cancel = { action: 'cancel', id, at: '2026-12-17 08:55', version: 0 } as const
+const cancel = { action: 'transition', status: 'cancelada', id, version: 0 } as const
 
 test('R6: adjacent appointments succeed, overlaps roll back the session version', async t => {
   const key = randomUUID()
@@ -181,37 +158,35 @@ test('R6: adjacent appointments succeed, overlaps roll back the session version'
 
 test('R2/R5: concurrent responses commit one offer, one replacement and the original history', async t => {
   assert.deepEqual(await readTemplate(db), data)
-  const api = await postgresAPI(db)
-  const opened = await body(await api(request(undefined, cancel)))
-  const key = opened.workspace
-  assert.ok(key)
+  const service = await postgresService(db, () => 0)
+  const key = randomUUID()
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const second = await body(await api(request(key, { action: 'respond', id, reply: 'rejected', version: 1 })))
-  const accept = { action: 'respond', id, reply: 'accepted', version: second.version } as const
-  const replies = await Promise.all([api(request(key, accept)), api(request(key, accept))])
-  assert.deepEqual(replies.map(r => r.status).sort(), [200, 409])
-  const resumed = await postgresAPI(db)
-  const saved = await body(await resumed(request(key)))
-  assert.equal(saved.version, 3)
+  await service.mutate(key, { action: 'clock', at: '2026-12-17 08:55', version: 0 }, true)
+  await service.mutate(key, { ...cancel, version: 1 })
+  await service.mutate(key, { action: 'reply', id, patient: 'PAC-022', reply: 'rejected', version: 2 })
+  const accept = { action: 'reply', id, patient: 'PAC-014', reply: 'accepted', version: 3 } as const
+  const replies = await Promise.all([service.mutate(key, accept), service.mutate(key, accept)])
+  assert.equal(replies.filter(r => r === 'conflict').length, 1)
+  const saved = (await postgresAgendas(db).read(key))!.load()
+  assert.equal(saved.version, 4)
   assert.deepEqual(
     saved.state.recoveries[id].offers.map(row => row.reply),
     ['rejected', 'accepted'],
   )
   assert.equal(saved.state.waiting.length, data.lista_espera.length - 1)
-  assert.equal(saved.state.events.length, 5)
-  assert.equal(saved.state.events[0].at, cancel.at)
+  assert.equal(saved.state.events.filter(e => e.appointment === id).length, 5)
   assert.equal(await db.$count(appointments, eq(appointments.sessionId, key)), data.agenda.length + 1)
-  assert.deepEqual(saved.state, (await body(replies.find(r => r.ok)!)).state)
 })
 
 test('R1: clock precision survives reload and concurrent closures stay isolated', async t => {
   let now = 100
   const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
-  const api = await postgresAPI(db, null, () => now)
+  const api = await postgresService(db, () => now)
   const create = async () => {
-    const key = (await body(await api(request(undefined, start)))).workspace
+    const key = randomUUID()
+    await api.mutate(key, start, true)
     assert.ok(key)
     t.after(async () => {
       await db.delete(sessions).where(eq(sessions.id, key))
@@ -220,52 +195,21 @@ test('R1: clock precision survives reload and concurrent closures stay isolated'
   }
   const first = await create()
   const second = await create()
-  await body(await api(request(first, { ...cancel, version: 1 })))
-  const resume = await postgresAPI(db, null, () => now)
-  const restored = await body(await resume(request(first)))
+  await api.mutate(first, { ...cancel, version: 1 })
+  const resume = await postgresService(db, () => now)
+  const restored = (await postgresAgendas(db).read(first))!.load()
   assert.equal(restored.state.recoveries[id].at, '2026-12-17 09:00:00')
   assert.equal(restored.state.clock?.startedAt, now)
   now += 90 * 60_000
-  const results = await Promise.all([resume(request(second)), resume(request(second))])
+  const results = await Promise.all([resume.session(second), resume.session(second)])
   for (const response of results) {
-    const saved = await body(response)
+    assert.ok(typeof response !== 'string' && response.version === 2)
+    const saved = (await postgresAgendas(db).read(second))!.load()
     assert.equal(saved.version, 2)
     assert.equal(saved.state.recoveries[id], undefined)
     assert.equal(saved.state.events.filter(row => row.appointment === id).length, 1)
     assert.equal(saved.state.events.find(row => row.appointment === id)?.at, '2026-12-17 10:30')
   }
-})
-
-test('R5: cutover and rollback keep each session writing to its original store', async t => {
-  const records = new Map<string, string>()
-  const store = {
-    async read(key: string) {
-      return records.get(key) ?? null
-    },
-    async compareAndSet(key: string, prior: string | null, next: string) {
-      if ((records.get(key) ?? null) !== prior) return false
-      records.set(key, next)
-      return true
-    },
-  }
-  const legacy = agendaAPI(store)
-  const old = await body(await legacy(request(undefined, cancel)))
-  const active = await postgresAPI(db, storedAgendas(store))
-  const current = await body(await active(request(undefined, cancel)))
-  const key = current.workspace
-  assert.ok(key)
-  t.after(async () => {
-    await db.delete(sessions).where(eq(sessions.id, key))
-  })
-  const input = { action: 'respond', id, reply: 'rejected', version: 1 } as const
-  await body(await active(request(old.workspace, input)))
-  assert.equal((await body(await legacy(request(old.workspace)))).version, 2)
-  const reverted = await postgresAPI(db, storedAgendas(store), Date.now, true)
-  await body(await reverted(request(key, input)))
-  const after = await body(await reverted(request(undefined, cancel)))
-  assert.ok(after.workspace && records.has(after.workspace))
-  assert.equal(records.has(key), false)
-  assert.equal((await body(await active(request(key)))).version, 2)
 })
 
 test('Cleanup removes only expired test sessions and protects the template', async () => {
@@ -309,14 +253,13 @@ test('R1/R7: SQL resources match the demo and isolate appointment projections', 
 })
 
 test('R3/R5: project only open slots, eligible candidates, events and scoped offers', async t => {
-  const api = await postgresAPI(db)
-  const opened = await body(await api(request(undefined, cancel)))
-  const key = opened.workspace
-  assert.ok(key)
+  const api = await postgresService(db)
+  const key = randomUUID()
+  await api.mutate(key, cancel, true)
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  await body(await api(request(key, { ...cancel, id: 'CIT-0069', version: 1 })))
+  await api.mutate(key, { ...cancel, id: 'CIT-0069', version: 1 })
   const record = await postgresAgendas(db).read(key)
   assert.ok(record)
   const next = await postgresResource(db, key, query('candidates', 'limit=1'), 123)
@@ -345,15 +288,14 @@ test('R3/R5: project only open slots, eligible candidates, events and scoped off
 
 test('R1: apply outstanding closures once before a paged read at the exact deadline', async t => {
   let now = 0
-  const api = await postgresAPI(db, null, () => now)
-  const start = await body(await api(request(undefined, { action: 'clock', at: '2026-12-17 10:29', version: 0 })))
-  const key = start.workspace
-  assert.ok(key)
+  const api = await postgresService(db, () => now)
+  const key = randomUUID()
+  await api.mutate(key, { action: 'clock', at: '2026-12-17 10:29', version: 0 }, true)
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, null, () => now)
-  const read = resourceReader({ database: () => db, legacy: service, service: async () => service, now: () => now })
+  const service = await postgresService(db, () => now)
+  const read = resourceReader({ database: () => db, service: async () => service, now: () => now })
   now = 60_000
   const results = await Promise.all([read(key, query('appointment')), read(key, query('appointment'))])
   for (const result of results) {
@@ -390,7 +332,7 @@ test('CA1: paginate 5000 waiting entries by clinical priority, admission and pat
 
 test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across services', async t => {
   const workspace = randomUUID()
-  const clients = await Promise.all([postgresService(db, null, () => 0), postgresService(db, null, () => 0)])
+  const clients = await Promise.all([postgresService(db, () => 0), postgresService(db, () => 0)])
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, workspace))
   })
@@ -424,4 +366,49 @@ test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across s
   assert.equal(record.state.events.filter(row => row.appointment === id).length, 3)
   assert.equal(record.state.waiting.length, data.lista_espera.length - 1)
   assert.equal(record.state.agenda.filter(row => row.cita_id === id + '-R').length, 1)
+})
+
+const url = 'http://localhost/api/v1/session'
+test('R1: v1 session metadata reflects clock closures without exposing the agenda', async t => {
+  let now = 0
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const service = await postgresService(db, () => now)
+  const read = resourceReader({ database: () => db, service: async () => service, now: () => now })
+  const get = (workspace: string | null) => readResource(new Request(url), workspace, 'session', undefined, read)
+  assert.deepEqual(await (await get(null)).json(), { data: { workspace: null, version: 0, serverNow: 0 } })
+  assert.equal((await get(key)).status, 404)
+  await service.mutate(key, { action: 'clock', at: '2026-12-17 10:29', version: 0 }, true)
+  now = 60000
+  const response = await get(key)
+  assert.equal(response.headers.get('cache-control'), 'no-store')
+  assert.deepEqual(await response.json(), { data: { workspace: key, version: 2, serverNow: now } })
+})
+test('R1: v1 resources return bounded projections and never expose unrelated records', async () => {
+  const read = resourceReader({ database: () => db, service: () => postgresService(db), now: () => 0 })
+  for (const resource of [
+    'appointments',
+    'waiting',
+    'reminders',
+    'events',
+    'specialties',
+    'centers',
+    'professionals',
+    'boxes',
+    'offers',
+    'slots',
+  ] as const) {
+    const response = await readResource(new Request(url + '?limit=2'), null, resource, 'CIT-0068', read)
+    assert.equal(response.status, 200)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    const result = await response.json()
+    assert.deepEqual(Object.keys(result.data).sort(), ['items', 'pagination'])
+    assert.ok(result.data.items.length <= 2)
+    assert.equal(result.meta.version, 0)
+  }
+  const missing = await readResource(new Request(url), null, 'appointment', 'CIT-unknown', read)
+  assert.equal(missing.status, 404)
+  assert.equal((await missing.json()).error.code, 'missingAppointment')
 })

@@ -1,5 +1,4 @@
 import { defineConfig } from '@playwright/test'
-import { resolve } from 'node:path'
 
 const baseURL = 'http://127.0.0.1:4371'
 
@@ -29,13 +28,6 @@ export default defineConfig({
     command: 'pnpm preview --ignore-lock --host 127.0.0.1 --port 4371',
     url: baseURL,
     reuseExistingServer: false,
-    env: {
-      CUPO_STORAGE: 'legacy',
-      CUPO_STORE_DIRECTORY: resolve('test-results/sessions'),
-      UPSTASH_REDIS_REST_URL: '',
-      KV_REST_API_URL: '',
-      UPSTASH_REDIS_REST_TOKEN: '',
-      KV_REST_API_TOKEN: '',
-    },
+    env: { CUPO_STORAGE: 'test' },
   },
 })

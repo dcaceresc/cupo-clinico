@@ -13,14 +13,13 @@ Usa Node.js 26.x y pnpm 12.29.0.
 ```sh
 pnpm install --frozen-lockfile
 pnpm check
-pnpm run dev
 pnpm test
 pnpm run build
 ```
 
 El proyecto usa TypeScript estricto. `pnpm check` ejecuta `astro check` y `tsc --noEmit` para revisar los componentes, la interfaz, la API, los scripts y las pruebas. Node.js 26 ejecuta los archivos `.ts` directamente.
 
-Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de iniciar la vista previa en el mismo puerto. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
+Para usar la aplicación, prepara [PostgreSQL local](#postgresql-local) y ejecuta `pnpm dev`, o sigue los pasos de [Neon](#probar-con-neon). Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de iniciar la vista previa en el mismo puerto. `pnpm run preview` sirve el compilado y la API local.
 
 Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 
@@ -32,7 +31,7 @@ Consulta [las pruebas y mediciones de rendimiento](docs/performance.md) para rep
 
 ## PostgreSQL local
 
-La API admite PostgreSQL 18.7 en Docker y PostgreSQL en Neon. Por defecto mantiene archivos en desarrollo y Redis en Vercel. Para ejecutar la interfaz o las pruebas unitarias basta con los pasos de la sección anterior.
+La API requiere PostgreSQL. El desarrollo usa Docker por defecto. Las pruebas unitarias y la demo autónoma funcionan sin base de datos.
 
 Para preparar las dos bases desde cero necesitas Docker Compose y permiso para usar el motor Docker. Ejecuta los comandos desde la raíz del proyecto. El primero genera una contraseña aleatoria y conserva cualquier archivo `.env.db` existente.
 
@@ -42,6 +41,7 @@ pnpm db:up
 pnpm db:migrate
 pnpm db:seed
 pnpm test:db
+pnpm dev
 ```
 
 Si Docker requiere privilegios, sustituye `pnpm db:up` por `sudo docker compose --env-file .env.db up -d --wait`. Ejecuta las migraciones y pruebas con tu usuario habitual.
@@ -64,7 +64,7 @@ Con las bases preparadas, ejecuta `pnpm dev:db` o `pnpm build && pnpm preview:db
 
 ## Probar con Neon
 
-Vincula el proyecto con la CLI de Neon y selecciona una rama de pruebas, por ejemplo con `neon checkout cupo-pr6 --create`. Revisa la fecha de vencimiento. La política de `neon.ts` asigna siete días a las ramas nuevas de desarrollo. La CLI guarda la selección en `.neon` y las conexiones en `.env.local`. Ambos archivos son privados.
+Vincula el proyecto con la CLI de Neon y selecciona una rama de pruebas, por ejemplo con `neon checkout cupo-pr-local --create`. Revisa la fecha de vencimiento. La política de `neon.ts` asigna siete días a las ramas nuevas de desarrollo. La CLI guarda la selección en `.neon` y las conexiones en `.env.local`. Ambos archivos son privados.
 
 ```sh
 pnpm neon:migrate
@@ -72,13 +72,23 @@ pnpm neon:seed
 pnpm dev:neon
 ```
 
-Los scripts de administración requieren una rama con prefijo `cupo-pr` y comprueban la selección local y el identificador remoto antes de operar con `DATABASE_URL_UNPOOLED`. La API usa `DATABASE_URL` con agrupación de conexiones. Comprueba que el entorno de la terminal no tenga una URL de otro proyecto, pues tiene prioridad sobre el archivo local. Para probar en Vercel Preview, configura solo en ese entorno `CUPO_STORAGE=neon` y la URL agrupada de una rama de pruebas vigente como `DATABASE_URL`.
+Los scripts de administración requieren una rama con prefijo `cupo-pr` y comprueban la selección local y el identificador remoto antes de operar con `DATABASE_URL_UNPOOLED`. La API usa `DATABASE_URL` con agrupación de conexiones. Comprueba que el entorno de la terminal no tenga una URL de otro proyecto, pues tiene prioridad sobre el archivo local.
 
-## Transición y mantenimiento
+## Modelo relacional y sesiones
 
-Con PostgreSQL activo, las sesiones nuevas se crean allí. Las anteriores permanecen en Redis o archivos y se consultan cuando la sesión falta en PostgreSQL. Cada sesión se escribe en un único almacén. Un fallo de PostgreSQL devuelve un error de disponibilidad. Para volver a crear sesiones en el almacén anterior, mantenlo configurado y activa `CUPO_ROLLBACK=true` junto con PostgreSQL. Así las sesiones existentes siguen disponibles. Cambiar a `CUPO_STORAGE=legacy` oculta las sesiones de PostgreSQL y el navegador puede descartar su identificador al recibir un 404.
+El esquema de [Drizzle](server/db/schema.ts) organiza los datos en 13 tablas.
 
-Las escrituras comprueban la versión y guardan los cambios en una transacción. La interfaz aplica los filtros y la paginación mediante `/api/v1/`. Las rutas v1 de consulta usan proyecciones SQL al seleccionar PostgreSQL.
+| Tablas | Función |
+| --- | --- |
+| `sessions`, `simulation_clocks` | Identificador, versión, último cambio e instante de referencia del reloj. |
+| `patients`, `attendance_history` | Pacientes ficticios y antecedentes para calcular el riesgo de inasistencia. |
+| `centers`, `boxes`, `professionals`, `specialties` | Catálogos compartidos por la agenda y la espera. |
+| `appointments`, `waiting_list` | Citas y lista de espera por sesión. |
+| `recoveries`, `offers`, `appointment_events` | Cupos liberados, destinatarios, respuestas y trazabilidad de las citas. |
+
+Las consultas sin identificador usan la plantilla. El primer cambio o el reinicio crea una sesión con UUID propio. La API guarda la versión y los cambios en una sola transacción. Cada consulta devuelve la proyección SQL de la vista solicitada.
+
+La migración inicia sesiones nuevas. Redis y los antiguos archivos quedan como respaldo sin escrituras ni importación automática. Si el navegador conserva una sesión inexistente, descarta su identificador al recibir `missingSession` y abre la plantilla. Un fallo de conexión devuelve 503 y conserva el identificador. Para volver al almacenamiento anterior habría que restaurar el despliegue previo. Las sesiones creadas en PostgreSQL permanecerían en esa base.
 
 `pnpm db:prune` y `pnpm neon:prune` cuentan las sesiones con más de 30 días desde su última escritura, excluida la plantilla. Solo al añadir `--apply` se eliminan esas sesiones y sus registros asociados. La limpieza es manual.
 
@@ -132,7 +142,7 @@ La misma persona puede recibir ofertas para horas distintas que no se crucen. Re
 
 ## Defensa técnica con 5.000 personas
 
-Ejecuta `node scripts/benchmark-waiting.ts`. El programa genera 5.000 candidatos del mismo centro y especialidad, conserva las 153 citas y comprueba el orden completo con una clave independiente en 31 ejecuciones. En una medición local con Node 26.15.1 la mediana fue **1,70 ms**. Se mide solo el filtrado y ordenamiento en memoria. El tiempo depende del equipo y excluye Redis, la red, la verificación del resultado y la interfaz.
+Ejecuta `node scripts/benchmark-waiting.ts`. El programa genera 5.000 candidatos del mismo centro y especialidad, conserva las 153 citas y comprueba el orden completo con una clave independiente en 31 ejecuciones. En una medición local con Node 26.15.1 la mediana fue **1,70 ms**. Se mide solo el filtrado y ordenamiento en memoria. El tiempo depende del equipo y excluye PostgreSQL, la red, la verificación del resultado y la interfaz.
 
 La prioridad clínica y el desempate se mantienen. Para cada cupo se construye un conjunto de pacientes ya contactados u ocupados, se recorre la lista una vez y se ordenan los elegibles. Con A citas, F ofertas previas, N personas y K elegibles, el coste esperado es `O(A + F + N + K log K)` y el espacio adicional es `O(A + F + K)`.
 
@@ -141,7 +151,7 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 ## Stack y decisiones
 
 - Astro, React, TanStack Query, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
-- La interfaz pide siete filas por página. Con PostgreSQL, la API filtra, ordena y pagina en SQL. Los archivos y Redis leen el JSON de la sesión y devuelven solo la proyección solicitada. La demo sin conexión comparte esas proyecciones en memoria.
+- La interfaz pide siete filas por página. La API filtra, ordena y pagina en SQL. La demo sin conexión comparte esas proyecciones en memoria.
 - Las transiciones siguen el flujo del enunciado. La demo permite marcar una inasistencia desde el minuto siguiente al inicio hasta antes del término y guarda el minuto del registro manual. Solo se puede confirmar una cita antes de que termine. Una cancelación puede generar una oferta desde los 60 minutos de anticipación.
 - Las ofertas se ordenan por prioridad e ingreso. Si hay empate exacto, se usa el identificador. Las citas de reemplazo conservan profesional, box, código de especialidad, código de consulta y horario. La aceptación valida de nuevo disponibilidad del paciente y el box, incluidos tramos que se superponen.
 - Se conserva la cita cancelada y se crea otra al reasignar. El registro de ofertas guarda el momento de contacto y de respuesta con el perfil Secretaria. La API carece de operaciones para borrar ofertas. Si dos clientes intentan guardar sobre la misma versión de la sesión, una operación recibe un conflicto y actualiza su agenda.
@@ -150,9 +160,9 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 
 ### API REST v1
 
-Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. React usa `/api/v1/` en todas las vistas. La ruta `/api/agenda` permanece disponible para clientes anteriores. Ambas API comparten el identificador `workspace`.
+Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. React usa `/api/v1/` en todas las vistas. La ruta `/api/agenda` se retiró. [Scalar](http://localhost:4321/docs/) y [OpenAPI](public/openapi.json) documentan las 15 consultas y 9 operaciones de escritura.
 
-Sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, las reglas de la agenda procesan la sesión completa y se vuelve a leer la proyección en una transacción nueva.
+Al consultar `GET /api/v1/session` sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, las reglas de la agenda procesan la sesión completa y se vuelve a leer la proyección en una transacción nueva.
 
 Las otras consultas GET devuelven `data` junto a `meta.version` y `meta.serverNow`. Las colecciones contienen `data.items` y `data.pagination` con `total`, `page` y `limit`. La primera página es 1. El tamaño predeterminado es 20 y el máximo 100. Una página superior a la última devuelve la última disponible. Cada consulta de PostgreSQL usa la misma instantánea para la versión, el recuento y las filas.
 
@@ -169,7 +179,7 @@ Las otras consultas GET devuelven `data` junto a `meta.version` y `meta.serverNo
 
 Por ejemplo, abre `/api/v1/appointments?desde=2026-12-17&hasta=2026-12-17&group=confirmed&limit=7` o `/api/v1/waiting-list?center=CEN-01&priority=Alta&page=1&limit=7`. Los parámetros son específicos de cada ruta y se documentan en Scalar. Omite los filtros vacíos.
 
-El middleware valida con Zod que el identificador sea un único UUID v4 en minúsculas. La API v1 devuelve `data` en caso de éxito y `error.code` junto con `error.message` en caso de error. Las respuestas usan `Cache-Control: no-store`. La ruta anterior conserva su formato.
+El middleware valida con Zod que el identificador sea un único UUID v4 en minúsculas. La API v1 devuelve `data` en caso de éxito y `error.code` junto con `error.message` en caso de error. Las respuestas usan `Cache-Control: no-store`.
 
 ### Escrituras de la API v1
 
@@ -205,16 +215,16 @@ La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o eje
 
 | Módulo | Responsabilidad |
 | --- | --- |
-| `server/agenda-api.ts` | Conectar el controlador, la fuente de tiempo, el generador de identificadores y el almacenamiento del entorno. |
-| `server/agenda-http.ts` | Validar las solicitudes a `/api/agenda` y traducir los resultados a respuestas HTTP. |
+| `server/agenda-api.ts` | Seleccionar la conexión PostgreSQL del entorno e inicializar el servicio. |
+| `server/api/` | Validar las solicitudes de la API v1 y traducir los resultados a respuestas HTTP. |
 | `server/services/agenda-service.ts` | Coordinar la lectura de la sesión, el control de versión, los vencimientos y el guardado. |
-| `server/repositories/agenda-repository.ts` | Adaptar el registro de sesión al almacenamiento de archivos o Redis y comprobar la revisión al guardar. |
+| `server/repositories/` | Consultar las proyecciones SQL y comprobar la revisión de la sesión al guardar. |
 | `src/lib/agenda.ts` y `src/lib/simulation-time.ts` | Aplicar R1–R7 y calcular los límites temporales con el instante recibido. |
 | `src/lib/agenda-query.ts` | Preparar el índice, los filtros, la paginación y los datos del informe. |
 
 Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
 
-Para probar el servicio sin HTTP, archivos ni Redis, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
+Para probar el servicio sin HTTP ni PostgreSQL, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
 
 ## Identidad visual
 
@@ -240,28 +250,23 @@ La paleta sigue las muestras visuales del sistema de diseño UC CHRISTUS compart
 
 Los tamaños `sm`, `md` y `lg` tienen alturas mínimas de 32, 40 y 48 px. Durante el guardado, el botón activado indica que la operación sigue en curso y el diálogo bloquea los envíos repetidos.
 
-## API
-
-Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. Puedes ejecutar los ejemplos de consulta, cancelación y respuesta desde la documentación interactiva. La especificación está en [OpenAPI JSON](http://localhost:4321/openapi.json). El componente `@scalar/astro` carga el visor precompilado de `@scalar/api-reference` desde el mismo servidor.
-
-- `GET /api/agenda` devuelve la primera página de agendadas de todas las fechas. Prueba `GET /api/agenda?desde=2026-12-16&hasta=2026-12-18&page=1&limit=20`.
-- Los límites de fecha son inclusivos. Usa `group=scheduled`, `confirmed` o `history`. Los filtros opcionales son `patient`, `specialty`, `professional` y `box`. La primera página es 1 y el límite por defecto es 20, con un máximo de 100. GET y POST devuelven la página solicitada en `state.agenda` y los totales por grupo en `pagination.counts`.
-- `GET /api/agenda?workspace=<uuid>` devuelve la agenda actualizada, las ofertas, los eventos, la versión y `serverNow` en milisegundos Unix. Añade `&appointment=CIT-0068` para recuperar el detalle aunque la cita quede fuera de los filtros. Un cierre automático puede incrementar la versión al consultar.
-- Para iniciar una simulación, envía `{"action":"clock","at":"2026-12-17 08:55","version":0}` a `POST /api/agenda`. Guarda el identificador `workspace` y usa la versión que devuelve cada respuesta.
-- Con reloj activo, envía por ejemplo `{"action":"cancel","id":"CIT-0068","version":1}` a `POST /api/agenda?workspace=<uuid>`. El servidor ignora cualquier `at` enviado en `cancel`, `transition` y `respond`. Solo `clock` configura el minuto de inicio. La acción `tick` solicita una actualización al llegar a un vencimiento.
-- Sin reloj activo, los ejemplos de Scalar permiten indicar `at` en formato `AAAA-MM-DD HH:mm` o `AAAA-MM-DD HH:mm:ss`. Si lo omites, las transiciones y cancelaciones usan la hora inicial de la demo y las respuestas usan la hora de oferta. `transition` recibe `status` y `respond` recibe `reply` (`accepted`, `rejected` o `unanswered`).
-- Ante un conflicto de versión (409) o una operación rechazada (422), vuelve a consultar la sesión antes de decidir si corresponde repetir la acción. La interfaz actualiza también el detalle abierto.
-
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y el adaptador de Astro para Vercel genera `.vercel/output/` cuando está definida la variable `VERCEL`. El adaptador local de Node genera `dist/client/` y `dist/server/` para `pnpm preview`. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. En modo `legacy` la API usa Redis para persistir y actualizar atómicamente cada sesión.
+Importa la carpeta como proyecto Astro con Node.js 26.x. `vercel.json` instala las dependencias y compila con el adaptador de Vercel. En Vercel el servidor selecciona Neon automáticamente. Configura `DATABASE_URL` como secreto en cada entorno y vuelve a desplegar para aplicar los cambios.
+
+| Entorno | Conexión |
+| --- | --- |
+| Production | URL agrupada de la rama `production`. |
+| Preview | URL agrupada de una rama independiente de pruebas, por ejemplo `cupo-pr14`. |
+| Local | `pnpm dev` usa Docker. `pnpm dev:neon` usa la URL agrupada de la rama seleccionada en `.env.local`. |
+
+Antes de publicar, aplica las migraciones de `drizzle/` con una conexión directa a la rama correspondiente y carga la plantilla mediante `seedDemo` de `server/db/seed.ts`. Los comandos `pnpm neon:migrate` y `pnpm neon:seed` están restringidos a ramas de pruebas. El proceso de compilación no modifica la base. Valida `/api/v1/session`, `/docs/`, el reinicio, la recarga y ambos perfiles primero en Preview y después del merge en producción.
 
 ## Fuera de alcance y validación
 
-El alcance se limita a datos ficticios y a elegir entre dos perfiles. Login real, llamadas, mensajes e integración con ficha clínica quedan fuera. El archivo local está pensado para el servidor de desarrollo y la demo sin conexión tiene su propia persistencia.
+El alcance se limita a datos ficticios y a elegir entre dos perfiles. Login real, llamadas, mensajes e integración con ficha clínica quedan fuera. La demo sin conexión tiene su propia persistencia en el navegador.
 
 Codex ayudó a implementar la interfaz, API, reglas y pruebas. Para validar los resultados se contrastaron los CSV y el JSON de aceptación con los datos de la demo. Se reprodujeron conflictos de horarios, ofertas simultáneas y cambios fuera de secuencia. Las pruebas cubren además la concurrencia, la persistencia y los límites de tiempo.
 
 - Ejecuta `node --test --test-isolation=none test/*.test.ts` para ver el resultado de cada caso individual.
 - En Chromium se verificaron la vista previa con API local y la demo sin conexión en ancho móvil. El recorrido incluyó los tres días, filtros, la marca de riesgo, llegada anticipada, rechazo de atención prematura, atención al inicio y reinicio.
-- En el despliegue de `main` se verificaron lecturas y escrituras en Upstash Redis y la recuperación de una sesión anterior. Redis está conectado solo a Production. La transición se probó con un repositorio anterior en memoria y PostgreSQL local. En una rama de Neon se verificaron la cancelación, la aceptación concurrente de una oferta y la recuperación de la sesión.

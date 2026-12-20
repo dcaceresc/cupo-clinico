@@ -1,52 +1,29 @@
-import type { AgendaStore } from '../server/store.ts'
-import type { AgendaAction, AgendaState } from '../src/lib/agenda-types.ts'
-import type { AgendaResponse } from '../src/lib/agenda-query.ts'
+import { memoryRepository } from './memory-repository.ts'
+import { createAgendaService } from '../server/services/agenda-service.ts'
+import type { AgendaState, AgendaMutation } from '../src/lib/agenda-types.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agendaAPI } from '../server/agenda-api.ts'
 import data from '../src/data/demo.json' with { type: 'json' }
 import { reference, simulatedTime } from '../src/lib/agenda.ts'
 import { offlineSession } from '../src/lib/offline-session.ts'
 
 function session() {
   let now = 1_800_000_000_000
-  let saved: string | null = null
-  const store: AgendaStore = {
-    read: async () => saved,
-    compareAndSet: async (_key, before, next) => {
-      if (saved !== before) return false
-      saved = next
-      return true
-    },
-  }
-  const api = agendaAPI(store, () => now)
-  let workspace: string | undefined
+  const repository = memoryRepository()
+  const service = createAgendaService({ data, repository, now: () => now })
+  const workspace = 'test'
   let version = 0
-
-  async function request(input?: AgendaAction & { version?: number }, status = 200, appointment = 'CIT-0068') {
-    const url = new URL('http://localhost/api/agenda')
-    if (workspace) url.searchParams.set('workspace', workspace)
-    if (!input) url.searchParams.set('appointment', appointment)
-    const response = await api(
-      new Request(
-        url,
-        input
-          ? {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ version, ...input }),
-            }
-          : {},
-      ),
-    )
-    assert.equal(response.status, status)
-    const payload: AgendaResponse = await response.json()
-    if (response.ok) {
-      assert.equal(payload.serverNow, now)
-      workspace = payload.workspace
-      version = payload.version
-    }
-    return payload
+  async function request(input?: Command, status = 200) {
+    const result = input
+      ? await service.mutate(workspace, { version, ...input }, version === 0)
+      : await service.session(workspace)
+    if (status === 200) {
+      assert.ok(typeof result !== 'string')
+      assert.equal(result.serverNow, now)
+      version = result.version
+    } else assert.equal(result, status === 409 ? 'conflict' : 'rejected')
+    const record = (await repository.read(workspace))!.load()
+    return { ...record, appointment: record.state.agenda.find(row => row.cita_id === id) }
   }
   return {
     request,
@@ -57,24 +34,23 @@ function session() {
 }
 
 const id = 'CIT-0068'
-const start = (at: string): AgendaAction => ({ action: 'clock', at: '2026-12-17 ' + at })
+type Command<T = AgendaMutation> = T extends AgendaMutation ? Omit<T, 'version'> & { version?: number } : never
+const start = (at: string): Extract<Command, { action: 'clock' }> => ({ action: 'clock', at: '2026-12-17 ' + at })
 
-test('R2: use server seconds for both cancellation actions and ignore supplied timestamps', async () => {
-  for (const action of ['cancel', 'transition'] as const) {
-    for (const [elapsed, status] of [
-      [0, 'open'],
-      [999, 'open'],
-      [1000, 'late'],
-      [55_000, 'late'],
-    ] as const) {
-      const { request, advance } = session()
-      await request(start('09:00'))
-      advance(elapsed)
-      const result = await request({ action, status: 'cancelada', id, at: '2026-12-17 08:55' })
-      const recovery = result.state.recoveries[id]
-      assert.equal(recovery.status, status)
-      assert.equal(recovery.at, '2026-12-17 09:00:' + String(Math.floor(elapsed / 1000)).padStart(2, '0'))
-    }
+test('R2: use server seconds for cancellations', async () => {
+  for (const [elapsed, status] of [
+    [0, 'open'],
+    [999, 'open'],
+    [1000, 'late'],
+    [55_000, 'late'],
+  ] as const) {
+    const { request, advance } = session()
+    await request(start('09:00'))
+    advance(elapsed)
+    const result = await request({ action: 'transition', status: 'cancelada', id })
+    const recovery = result.state.recoveries[id]
+    assert.equal(recovery.status, status)
+    assert.equal(recovery.at, '2026-12-17 09:00:' + String(Math.floor(elapsed / 1000)).padStart(2, '0'))
   }
 })
 
@@ -83,7 +59,7 @@ test('R2: reapplying the current minute cannot undo elapsed seconds', async () =
   await request(start('09:00'))
   advance(55_000)
   await request(start('09:00'))
-  const result = await request({ action: 'cancel', id })
+  const result = await request({ action: 'transition', status: 'cancelada', id })
   assert.equal(result.state.recoveries[id].status, 'late')
 })
 
@@ -91,7 +67,7 @@ test('R1: reject future attendance and resolve current actions without client ti
   const { request, advance } = session()
   await request(start('09:59'))
   await request({ action: 'transition', status: 'llego', id })
-  await request({ action: 'transition', status: 'atendida', id, at: '2026-12-17 10:00' }, 422)
+  await request({ action: 'transition', status: 'atendida', id }, 422)
   advance(60_000)
   const attended = await request({ action: 'transition', status: 'atendida', id })
   assert.ok(attended.appointment)
@@ -102,16 +78,16 @@ test('R1: reject future attendance and resolve current actions without client ti
 test('R5: expire offers before accepting replies and persist closures on rejected writes', async () => {
   const { request, advance } = session()
   await request(start('08:55'))
-  await request({ action: 'cancel', id })
+  await request({ action: 'transition', status: 'cancelada', id })
   advance(12_000)
-  const rejected = await request({ action: 'respond', id, reply: 'rejected', at: '2026-12-17 08:56' })
+  const rejected = await request({ action: 'reply', id, patient: 'PAC-022', reply: 'rejected' })
   assert.equal(rejected.state.recoveries[id].offers[0].respondedAt, '2026-12-17 08:55:12')
   advance(65 * 60_000 - 12_000)
-  await request({ action: 'respond', id, reply: 'accepted', at: '2026-12-17 09:59' }, 422)
+  await request({ action: 'reply', id, patient: 'PAC-014', reply: 'accepted' }, 422)
   const result = await request()
   assert.equal(result.version, rejected.version + 1)
   assert.equal(result.state.recoveries[id].offers.at(-1)?.reply, 'unavailable')
-  assert.equal(result.slots.length, 0)
+  assert.equal(Object.values(result.state.recoveries).filter(row => row.status === 'open').length, 0)
 })
 
 test('R1: concurrent reads after suspension close appointments once and refresh the open detail', async () => {
@@ -126,7 +102,7 @@ test('R1: concurrent reads after suspension close appointments once and refresh 
     assert.equal(result.appointment.estado, 'no_asistio')
     assert.equal(result.state.events.filter(item => item.appointment === id).length, 1)
   }
-  await request({ action: 'tick', version: initial.version }, 409)
+  await request({ action: 'transition', id, status: 'llego', version: initial.version }, 409)
   assert.equal((await request()).version, initial.version + 1)
 })
 

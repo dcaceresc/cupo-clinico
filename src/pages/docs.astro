@@ -31,9 +31,6 @@ const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'u
         padding: 1rem;
         font: 1rem system-ui;
       }
-      #api-summary pre {
-        overflow: auto;
-      }
     </style>
   </head>
   <body>
@@ -43,19 +40,19 @@ const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'u
     </nav>
     <section id="api-summary">
       <h1>{spec.info.title}</h1>
-      <p>
-        <a href="/api/agenda">GET /api/agenda</a> · {spec.paths['/api/agenda'].get.summary}
-      </p>
-      <details>
-        <summary>POST /api/agenda · {spec.paths['/api/agenda'].post.summary}</summary>
-        <p>{spec.paths['/api/agenda'].post.description}</p>
-        {Object.values(spec.paths['/api/agenda'].post.requestBody.content['application/json'].examples).map(example => (
-          <article>
-            <h2>{example.summary}</h2>
-            <pre>{JSON.stringify(example.value, null, 2)}</pre>
-          </article>
-        ))}
-      </details>
+      <p>{spec.info.description}</p>
+      <ul>
+        {Object.entries(spec.paths).map(([path, operations]) =>
+          Object.entries(operations).map(([method, operation]) => (
+            <li>
+              <code>
+                {method.toUpperCase()} {path}
+              </code>{' '}
+              · {operation.summary}
+            </li>
+          )),
+        )}
+      </ul>
     </section>
     <ScalarComponent
       renderMode="client"
@@ -70,7 +67,7 @@ const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'u
       const viewer = document.querySelector('[data-scalar-client]')
       if (viewer) {
         const observer = new MutationObserver(() => {
-          if (viewer.textContent.includes('/api/agenda')) {
+          if (viewer.textContent.includes('/api/v1/session')) {
             document.getElementById('api-summary').hidden = true
             observer.disconnect()
           }

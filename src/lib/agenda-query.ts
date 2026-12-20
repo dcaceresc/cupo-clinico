@@ -7,8 +7,6 @@ type Slot = Pick<Appointment, 'cita_id' | 'fecha_hora' | 'especialidad' | 'box' 
 type Reminder = Pick<Appointment, 'paciente_id' | 'fecha_hora' | 'especialidad'> & { absences: number }
 type Snapshot = ReturnType<typeof agendaReader>
 export type AgendaView = ReturnType<ReturnType<Snapshot>>
-export type AgendaResponse = AgendaView & { version: number; serverNow: number; workspace?: string }
-export type AgendaResult = AgendaResponse | { message: string }
 
 const validDate = (value: string) =>
   /^\d{4}-\d{2}-\d{2}$/.test(value) &&
