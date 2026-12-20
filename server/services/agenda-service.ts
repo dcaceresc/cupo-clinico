@@ -1,4 +1,4 @@
-import type { AgendaRequest, DemoData } from '../../src/lib/agenda-types.ts'
+import type { AgendaRequest, AgendaState, DemoData } from '../../src/lib/agenda-types.ts'
 import type { AgendaResponse, Query } from '../../src/lib/agenda-query.ts'
 import type { AgendaRepository } from '../repositories/agenda-repository.ts'
 import { initialState, processAgenda } from '../../src/lib/agenda.ts'
@@ -22,18 +22,20 @@ type Failure = 'missingSession' | 'conflict' | 'rejected' | 'unconfigured'
 
 export function createAgendaService({ repository, data, now, newId }: Dependencies) {
   const snapshot = agendaReader(data)
-  const initial = snapshot(initialState(data))
-  let cached: { workspace: string, revision: string, version: number, read: ReturnType<typeof snapshot> } | undefined
+  const template = initialState(data)
+  const initial = snapshot(template)
+  let cached: { workspace: string, revision: string, version: number, state: AgendaState, read: ReturnType<typeof snapshot> } | undefined
 
   type Resolution = {
     workspace?: string
     version: number
     serverNow: number
+    state: AgendaState
     read: () => ReturnType<typeof snapshot>
   }
 
   async function resolve(workspace: string | null, input?: AgendaRequest): Promise<Resolution | Failure> {
-    if (!input && !workspace) return { read: () => initial, version: 0, serverNow: now() }
+    if (!input && !workspace) return { state: template, read: () => initial, version: 0, serverNow: now() }
     if (!repository) return 'unconfigured'
 
     // Si otra petición guarda los vencimientos primero, releer sin repetir acciones del usuario.
@@ -42,8 +44,8 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
       if (workspace && !saved) return 'missingSession'
       const instant = now()
       if (!input && workspace && cached?.workspace === workspace && cached.revision === saved?.revision) {
-        const { version, read } = cached
-        return { workspace, version, read: () => read, serverNow: instant }
+        const { version, read, state } = cached
+        return { workspace, version, state, read: () => read, serverNow: instant }
       }
 
       const prior = saved?.load()
@@ -66,11 +68,11 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
       const read = () => {
         const view = snapshot(record.state)
         if (!input && saved && !record.state.clock && !changed) {
-          cached = { workspace: key, revision: saved.revision, version: record.version, read: view }
+          cached = { workspace: key, revision: saved.revision, version: record.version, state: record.state, read: view }
         }
         return view
       }
-      return { workspace: key, version: record.version, read, serverNow: now() }
+      return { workspace: key, version: record.version, state: record.state, read, serverNow: now() }
     }
     return 'conflict'
   }
@@ -78,8 +80,9 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
   async function execute({ workspace, query, appointment, input }: Operation): Promise<AgendaResponse | Failure> {
     const result = await resolve(workspace, input)
     if (typeof result === 'string') return result
-    const { read, ...metadata } = result
-    return { ...read()(query, input?.id ?? appointment), ...metadata }
+    const { workspace: key, version, serverNow } = result
+    const view = result.read()
+    return { ...view(query, input?.id ?? appointment), workspace: key, version, serverNow }
   }
 
   async function session(workspace: string | null) {
@@ -88,7 +91,7 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     return { workspace, version: result.version, serverNow: result.serverNow }
   }
 
-  return { execute, session, configured: repository !== null }
+  return { execute, session, current: (workspace: string | null) => resolve(workspace), configured: repository !== null }
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>

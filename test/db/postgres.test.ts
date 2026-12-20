@@ -1,3 +1,8 @@
+import { resourceQuery } from '../../server/api/resources.ts'
+import { memoryResource } from '../../server/repositories/memory-resources.ts'
+import { postgresResource } from '../../server/repositories/postgres-resources.ts'
+import { resourceReader } from '../../server/services/resource-service.ts'
+import type { Resource } from '../../src/lib/agenda-query.ts'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
@@ -16,7 +21,7 @@ import { initialState } from '../../src/lib/agenda.ts'
 import { postgresAgendas, pruneSessions } from '../../server/repositories/postgres-agendas.ts'
 import { readTemplate } from '../../server/repositories/postgres-read.ts'
 import { storedAgendas } from '../../server/repositories/agenda-repository.ts'
-import { postgresAPI } from '../../server/postgres-api.ts'
+import { postgresAPI, postgresService } from '../../server/postgres-api.ts'
 import { agendaAPI } from '../../server/agenda-api.ts'
 import type { AgendaRequest } from '../../src/lib/agenda-types.ts'
 import type { AgendaResponse } from '../../src/lib/agenda-query.ts'
@@ -213,4 +218,99 @@ test('Cleanup removes only expired test sessions and protects the template', asy
   await db.insert(sessions).values({ id: key, updatedAt: new Date(0) })
   assert.equal(await pruneSessions(db, new Date(1)), 1)
   assert.equal(await db.$count(sessions, eq(sessions.id, templateId)), 1)
+})
+
+function query(resource: Resource, filters = '', appointment = id) {
+  const parsed = resourceQuery(resource, new URLSearchParams(filters), appointment)
+  assert.ok(parsed)
+  return parsed
+}
+
+test('R1/R7: SQL resources match the demo and isolate appointment projections', async () => {
+  const state = initialState(data)
+  for (const [resource, params] of [
+    ['appointments', 'limit=7'], ['appointments', 'group=history&page=999&patient=pac-0'],
+    ['appointments', 'group=confirmed&desde=2026-12-17&hasta=2026-12-17&center=CEN-01&box=B1'],
+    ['waiting', 'priority=Alta&center=CEN-01&limit=5'], ['appointment', ''], ['events', ''],
+    ['reminders', 'limit=100'], ['metrics', ''], ['clock', ''], ['specialties', ''], ['centers', ''],
+    ['professionals', ''], ['boxes', ''], ['slots', ''], ['offers', ''], ['candidates', ''],
+  ] as const) {
+    const q = query(resource, params)
+    const result = await postgresResource(db, null, q, 123)
+    assert.ok(result && result !== 'expired')
+    assert.deepEqual(result.data, memoryResource(data, state, q, 123), resource)
+  }
+})
+
+test('R3/R5: project only open slots, eligible candidates, events and scoped offers', async t => {
+  const api = await postgresAPI(db)
+  const opened = await body(await api(request(undefined, cancel)))
+  const key = opened.workspace
+  assert.ok(key)
+  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  await body(await api(request(key, { ...cancel, id: 'CIT-0069', version: 1 })))
+  const record = await postgresAgendas(db).read(key)
+  assert.ok(record)
+  const next = await postgresResource(db, key, query('candidates', 'limit=1'), 123)
+  assert.ok(next && next !== 'expired' && typeof next.data === 'object' && 'items' in next.data && Array.isArray(next.data.items))
+  assert.equal(next.data.items[0].paciente_id, 'PAC-031')
+  for (const resource of ['offers', 'slots', 'candidates', 'events', 'metrics'] as const) {
+    const q = query(resource, resource === 'offers' ? 'reply=pending&appointment=' + id : '')
+    const result = await postgresResource(db, key, q, 123)
+    assert.ok(result && result !== 'expired')
+    assert.deepEqual(result.data, memoryResource(data, record.load().state, q, 123), resource)
+  }
+  assert.equal(await postgresResource(db, randomUUID(), query('events'), 0), null)
+})
+
+test('R1: apply outstanding closures once before a paged read at the exact deadline', async t => {
+  let now = 0
+  const api = await postgresAPI(db, null, () => now)
+  const start = await body(await api(request(undefined, { action: 'clock', at: '2026-12-17 10:29', version: 0 })))
+  const key = start.workspace
+  assert.ok(key)
+  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  const service = await postgresService(db, null, () => now)
+  const read = resourceReader({ database: () => db, legacy: service, service: async () => service, now: () => now })
+  now = 60_000
+  const results = await Promise.all([read(key, query('appointment')), read(key, query('appointment'))])
+  for (const result of results) {
+    assert.ok(typeof result !== 'string')
+    assert.equal(result.meta.version, 2)
+    assert.equal((result.data as { estado: string }).estado, 'no_asistio')
+  }
+})
+
+test('CA1: paginate 5000 waiting entries by clinical priority, admission and patient without gaps', async t => {
+  const key = randomUUID()
+  const prefix = 'TEST-' + key + '-'
+  const { centro_id, especialidad_codigo } = data.lista_espera[0]
+  const rows = Array.from({ length: 5000 }, (_, index) => ({
+    patientId: prefix + String(index).padStart(4, '0'),
+    priority: (['Media', 'Baja', 'Alta'] as const)[index % 3],
+    entered: '2026-11-' + String(28 - index % 28).padStart(2, '0'),
+    centerId: centro_id, specialtyCode: especialidad_codigo, sessionId: key,
+  }))
+  await db.transaction(async tx => {
+    await tx.insert(sessions).values({ id: key })
+    await tx.insert(patients).values(rows.map(row => ({ id: row.patientId, identifierType: '7' })))
+    await tx.insert(waitingList).values(rows)
+  })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+    await db.delete(patients).where(sql`${patients.id} like ${prefix + '%'}`)
+  })
+  const order = ['Alta', 'Media', 'Baja']
+  const expected = rows.sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority)
+    || a.entered.localeCompare(b.entered) || a.patientId.localeCompare(b.patientId))
+  const seen = []
+  for (let page = 1; page <= 50; page++) {
+    const result = await postgresResource(db, key, query('waiting', 'page=' + page + '&limit=100'), 0)
+    assert.ok(result && typeof result === 'object' && typeof result.data === 'object' && 'items' in result.data)
+    assert.deepEqual(result.data.pagination, { page, limit: 100, total: 5000 })
+    assert.ok(Array.isArray(result.data.items))
+    assert.equal(result.data.items.length, 100)
+    for (const row of result.data.items) seen.push(row.paciente_id)
+  }
+  assert.deepEqual(seen, expected.map(row => row.patientId))
 })

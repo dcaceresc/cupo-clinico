@@ -13,8 +13,8 @@ export function sessionContext(params: URLSearchParams) {
   return { workspace: parsed.data }
 }
 
-export function apiSuccess<T>(data: T) {
-  return Response.json({ data }, { headers })
+export function apiSuccess<T>(data: T, meta?: { version: number, serverNow: number }) {
+  return Response.json({ data, meta }, { headers })
 }
 
 export function apiError(code: ErrorCode, allow?: string) {
