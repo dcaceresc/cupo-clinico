@@ -1,12 +1,12 @@
 import type { APIRoute } from 'astro'
 import { z } from 'zod'
-import { getAgendaService, getDatabase, legacy } from '../agenda-api.ts'
+import { getAgendaService, getDatabase } from '../agenda-api.ts'
 import { resourceReader } from '../services/resource-service.ts'
 import type { Resource, ResourceQuery } from '../../src/lib/agenda-query.ts'
 import { parseQuery, resourceFilters } from '../../src/lib/agenda-query.ts'
 import { apiError, apiSuccess, identifier } from './http.ts'
 
-const reader = resourceReader({ database: getDatabase, legacy, service: getAgendaService, now: Date.now })
+const reader = resourceReader({ database: getDatabase, service: getAgendaService, now: Date.now })
 const extraFilters = z.object({
   search: z.string().optional(),
   center: identifier.optional(),

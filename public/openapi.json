@@ -2,11 +2,11 @@
   "openapi": "3.1.0",
   "info": {
     "title": "API de Cupo Clínico",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "description": "Agenda ambulatoria y reasignación de cupos con datos ficticios. La fecha de referencia de la demo es 2026-12-16 12:00. Las fechas y horas se envían en hora local simulada."
   },
   "servers": [{ "url": "/", "description": "Servidor de la aplicación" }],
-  "tags": [{ "name": "Agenda" }, { "name": "Sesión" }, { "name": "Consultas" }, { "name": "Operaciones" }],
+  "tags": [{ "name": "Sesión" }, { "name": "Consultas" }, { "name": "Operaciones" }],
   "paths": {
     "/api/v1/clock": {
       "put": {
@@ -449,88 +449,6 @@
           "422": {"description": "El cupo alcanzó su hora de inicio", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}, "example": {"error": {"code": "rejected", "message": "El estado de la cita o el horario no permite este cambio."}}}}}
         }
       }
-    },
-    "/api/agenda": {
-      "parameters": [
-        { "$ref": "#/components/parameters/Workspace" },
-        { "name": "desde", "in": "query", "description": "Primer día incluido. Omítelo para incluir todas las fechas anteriores.", "schema": { "type": "string", "format": "date" } },
-        { "name": "hasta", "in": "query", "description": "Último día incluido. Omítelo para incluir todas las fechas posteriores.", "schema": { "type": "string", "format": "date" } },
-        { "name": "group", "in": "query", "schema": { "type": "string", "enum": ["scheduled", "confirmed", "history"], "default": "scheduled" } },
-        { "name": "page", "in": "query", "schema": { "type": "integer", "minimum": 1, "default": 1 } },
-        { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20 } },
-        { "name": "patient", "in": "query", "description": "Código de paciente completo o parcial", "schema": { "type": "string" } },
-        { "name": "specialty", "in": "query", "schema": { "type": "string" } },
-        { "name": "professional", "in": "query", "schema": { "type": "string" } },
-        { "name": "box", "in": "query", "schema": { "type": "string" } }
-      ],
-      "get": {
-        "tags": ["Agenda"],
-        "operationId": "consultarAgenda",
-        "parameters": [{ "name": "appointment", "in": "query", "description": "Cita cuyo detalle se solicita independientemente de la página.", "schema": { "type": "string" } }],
-        "summary": "Consultar agenda, lista de espera e historial",
-        "description": "Omite workspace para consultar los datos iniciales con versión 0. Con workspace se procesan primero los cierres pendientes. Usa la versión devuelta para la siguiente operación.",
-        "responses": {
-          "200": { "$ref": "#/components/responses/Agenda" },
-          "400": { "description": "Sesión o parámetros de consulta inválidos", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Sesión inexistente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "La sesión cambió durante la consulta. Vuelve a consultar." },
-          "503": { "description": "Almacenamiento no disponible", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
-        }
-      },
-      "post": {
-        "tags": ["Agenda"],
-        "operationId": "registrarAccion",
-        "summary": "Actualizar la simulación, una cita o una oferta",
-        "description": "Con el reloj activo, el servidor calcula la hora de citas y ofertas e ignora at salvo para configurar el reloj. La primera acción, sin workspace y con version 0, crea una sesión y devuelve su UUID. Copia workspace y version de la respuesta para continuar en esa sesión. El ejemplo de Cardiología crea la primera oferta a PAC-022. Para el ejemplo de rechazo, usa la sesión devuelta por esa cancelación y su versión vigente.",
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "oneOf": [
-                  { "$ref": "#/components/schemas/ConfigurarReloj" },
-                  { "$ref": "#/components/schemas/ActualizarReloj" },
-                  { "$ref": "#/components/schemas/Cancelacion" },
-                  { "$ref": "#/components/schemas/Transicion" },
-                  { "$ref": "#/components/schemas/RespuestaOferta" }
-                ]
-              },
-              "examples": {
-                "configurarReloj": {
-                  "summary": "Iniciar la simulación el día 17",
-                  "value": { "action": "clock", "at": "2026-12-17 08:55", "version": 0 }
-                },
-                "cancelarCardiologia": {
-                  "summary": "Cancelar Cardiología con 65 minutos de anticipación",
-                  "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 08:55", "version": 0 }
-                },
-                "cancelacionTardia": {
-                  "summary": "Cancelar Cardiología con 30 minutos de anticipación",
-                  "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 09:30", "version": 0 }
-                },
-                "confirmarCita": {
-                  "summary": "Confirmar la cita de PAC-052",
-                  "value": { "action": "transition", "status": "confirmada", "id": "CIT-0049", "at": "2026-12-16 12:00", "version": 0 }
-                },
-                "rechazarOferta": {
-                  "summary": "Rechazar la primera oferta de Cardiología en la sesión creada",
-                  "value": { "action": "respond", "reply": "rejected", "id": "CIT-0068", "at": "2026-12-17 09:00", "version": 1 }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": { "$ref": "#/components/responses/Agenda" },
-          "400": { "description": "Consulta, UUID, JSON o acción inválidos", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "404": { "description": "Sesión inexistente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "409": { "description": "Versión obsoleta. Consulta el estado antes de reintentar", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "413": { "description": "Solicitud demasiado grande", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "415": { "description": "Se requiere Content-Type: application/json", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "422": { "description": "El estado o el horario no permite la acción", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
-          "503": { "description": "Almacenamiento no disponible", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } }
-        }
-      }
     }
   },
   "components": {
@@ -552,9 +470,7 @@
       "V1Reply": {"in": "query", "name": "reply", "description": "Respuesta de la oferta", "schema": {"type": "string", "enum": ["pending", "accepted", "rejected", "unanswered", "unavailable"]}},
       "V1Search": {"in": "query", "name": "search", "description": "Buscar por código de cita, paciente o texto de la respuesta, sin distinguir tildes.", "schema": {"type": "string", "maxLength": 100}},
       "V1Center": {"in": "query", "name": "center", "description": "Código de centro", "schema": {"type": "string"}},
-      "V1Appointment": {"in": "query", "name": "appointment", "description": "Código de cita", "schema": {"type": "string"}},
-
-      "Workspace": { "name": "workspace", "in": "query", "description": "UUID v4 de una sesión existente. Déjalo vacío al iniciar una sesión nueva.", "schema": { "type": "string", "format": "uuid" } }
+      "V1Appointment": {"in": "query", "name": "appointment", "description": "Código de cita", "schema": {"type": "string"}}
     },
     "responses": {
       "V1Error413": {"description": "Cuerpo mayor de 2048 bytes", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
@@ -564,11 +480,7 @@
       "V1Error405": {"description": "Método no permitido", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
       "V1Error409": {"description": "Cambios simultáneos", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
       "V1Error503": {"description": "Almacenamiento no disponible", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
-      "V1Errordefault": {"description": "Error de la API", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
-      "Agenda": {
-        "description": "Página de citas, lista de espera e historial",
-        "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Sesion" } } }
-      }
+      "V1Errordefault": {"description": "Error de la API", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}}
     },
     "schemas": {
       "ResetRequest": {"type": "object", "required": ["workspace"], "properties": {"workspace": {"type": "string", "format": "uuid", "description": "UUID v4 nuevo en minúsculas. Genera uno con crypto.randomUUID() y consérvalo para los reintentos."}, "at": {"type": "string", "pattern": "^2026-12-1[678] ([01]\\d|2[0-3]):[0-5]\\d$", "description": "Minuto de la simulación, hora local.", "default": "2026-12-16 12:00"}}, "additionalProperties": false},
@@ -598,50 +510,6 @@
           "type": "object", "required": ["code", "message"],
           "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
         } }
-      },
-      "Sesion": {
-        "type": "object",
-        "required": ["version", "state", "pagination"],
-        "properties": {
-          "workspace": { "type": "string", "format": "uuid" },
-          "serverNow": { "type": "integer", "description": "Hora del servidor en milisegundos Unix al emitir la respuesta." },
-          "version": { "$ref": "#/components/schemas/Version" },
-          "pagination": {
-            "type": "object",
-            "properties": {
-              "desde": { "type": ["string", "null"], "format": "date" },
-              "hasta": { "type": ["string", "null"], "format": "date" },
-              "group": { "type": "string" },
-              "page": { "type": "integer" },
-              "limit": { "type": "integer" },
-              "total": { "type": "integer" },
-              "counts": { "type": "object", "additionalProperties": { "type": "integer" } }
-            }
-          },
-          "appointment": { "$ref": "#/components/schemas/Cita" },
-          "filters": { "type": "object" },
-          "nextCloseAt": { "type": ["string", "null"], "description": "Próximo cierre automático de una cita en la sesión, independiente de los filtros." },
-          "slots": { "description": "Cupos con una oferta pendiente de respuesta.", "type": "array", "items": { "type": "object" } },
-          "report": { "type": "object" },
-          "state": {
-            "type": "object",
-            "required": ["agenda", "waiting", "recoveries", "events"],
-            "properties": {
-              "clock": {
-                "type": "object",
-                "properties": {
-                  "at": { "$ref": "#/components/schemas/HoraSimulada" },
-                  "startedAt": { "type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix." },
-                  "day": { "type": "string", "format": "date", "description": "Último día procesado." }
-                }
-              },
-              "agenda": { "type": "array", "items": { "$ref": "#/components/schemas/Cita" } },
-              "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/PacienteEnEspera" } },
-              "recoveries": { "type": "object", "description": "Episodios de recuperación indexados por identificador de cita.", "additionalProperties": { "$ref": "#/components/schemas/Recuperacion" } },
-              "events": { "type": "array", "items": { "$ref": "#/components/schemas/Evento" } }
-            }
-          }
-        }
       },
       "Cita": {
         "type": "object",
@@ -673,14 +541,6 @@
           "centro_id": { "type": "string" }
         }
       },
-      "Recuperacion": {
-        "type": "object",
-        "properties": {
-          "status": { "type": "string", "enum": ["open", "assigned", "exhausted", "late"] },
-          "at": { "$ref": "#/components/schemas/HoraSimulada" },
-          "offers": { "type": "array", "items": { "$ref": "#/components/schemas/Oferta" } }
-        }
-      },
       "Oferta": {
         "type": "object",
         "properties": {
@@ -704,65 +564,10 @@
           "actor": { "$ref": "#/components/schemas/Secretaria" }
         }
       },
-      "ConfigurarReloj": {
-        "type": "object",
-        "description": "Inicia o adelanta el reloj entre el 16 y el 18 de diciembre de 2026. Para retroceder crea otra sesión.",
-        "required": ["action", "at", "version"],
-        "properties": {
-          "action": { "const": "clock" },
-          "at": { "$ref": "#/components/schemas/HoraSimulada", "maxLength": 16 },
-          "version": { "$ref": "#/components/schemas/Version" }
-        }
-      },
-      "ActualizarReloj": {
-        "type": "object",
-        "description": "Procesa citas y ofertas vencidas sin reiniciar el reloj.",
-        "required": ["action", "version"],
-        "properties": {
-          "action": { "const": "tick" },
-          "id": { "type": "string", "description": "Cita opcional para actualizar el detalle abierto." },
-          "version": { "$ref": "#/components/schemas/Version" }
-        }
-      },
-      "Cancelacion": {
-        "type": "object",
-        "required": ["action", "id", "version"],
-        "properties": {
-          "action": { "type": "string", "const": "cancel" },
-          "id": { "type": "string", "description": "Identificador de la cita." },
-          "at": { "$ref": "#/components/schemas/HoraSimulada" },
-          "version": { "$ref": "#/components/schemas/Version" }
-        }
-      },
-      "Transicion": {
-        "description": "La inasistencia manual se permite desde el minuto siguiente al inicio hasta antes del término. Se guarda la hora del registro. Al terminar la cita, el reloj cancela las agendadas y registra la inasistencia de las confirmadas sin llegada.",
-        "type": "object",
-        "required": ["action", "id", "version", "status"],
-        "properties": {
-          "action": { "type": "string", "const": "transition" },
-          "id": { "type": "string", "description": "Identificador de la cita." },
-          "at": { "$ref": "#/components/schemas/HoraSimulada" },
-          "version": { "$ref": "#/components/schemas/Version" },
-          "status": { "type": "string", "enum": ["confirmada", "llego", "atendida", "cancelada", "no_asistio"] }
-        }
-      },
-      "RespuestaOferta": {
-        "type": "object",
-        "required": ["action", "id", "version", "reply"],
-        "properties": {
-          "action": { "type": "string", "const": "respond" },
-          "id": { "type": "string", "description": "Identificador de la cita cuyo cupo se ofreció." },
-          "at": { "$ref": "#/components/schemas/HoraSimulada", "description": "Solo sin reloj activo. Si se omite se usa la hora de la oferta." },
-          "version": { "$ref": "#/components/schemas/Version" },
-          "reply": { "type": "string", "enum": ["accepted", "rejected", "unanswered"] }
-        }
-      },
       "EstadoCita": { "type": "string", "enum": ["agendada", "confirmada", "llego", "atendida", "cancelada", "no_asistio"] },
       "Prioridad": { "type": "string", "enum": ["Alta", "Media", "Baja"] },
       "Secretaria": { "type": "string", "description": "Perfil Secretaria. En sesiones anteriores puede figurar el nombre registrado originalmente." },
-      "HoraSimulada": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(:\\d{2})?$", "examples": ["2026-12-17 08:55"] },
-      "Version": { "type": "integer", "minimum": 0, "description": "Versión actual de la sesión. Usa 0 para la primera acción." },
-      "Error": { "type": "object", "required": ["message"], "properties": { "message": { "type": "string" } } }
+      "HoraSimulada": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}(:\\d{2})?$", "examples": ["2026-12-17 08:55"] }
     }
   }
 }

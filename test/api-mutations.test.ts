@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import data from '../src/data/demo.json' with { type: 'json' }
 import { writeResource } from '../server/api/mutations.ts'
-import { storedAgendas } from '../server/repositories/agenda-repository.ts'
+import { memoryRepository } from './memory-repository.ts'
 import { createAgendaService } from '../server/services/agenda-service.ts'
 
 const id = 'CIT-0068'
@@ -11,20 +11,10 @@ const base = 'http://localhost/api/v1/'
 type Operation = Parameters<typeof writeResource>[2]
 
 function fixture(template = data) {
-  const records = new Map<string, string>()
-  const repository = storedAgendas({
-    async read(key) {
-      return records.get(key) ?? null
-    },
-    async compareAndSet(key, prior, next) {
-      if ((records.get(key) ?? null) !== prior) return false
-      records.set(key, next)
-      return true
-    },
-  })
+  const repository = memoryRepository()
   const workspace = randomUUID()
   let now = 100
-  const service = createAgendaService({ repository, data: template, now: () => now, newId: randomUUID })
+  const service = createAgendaService({ repository, data: template, now: () => now })
   function write(operation: Operation, body: object, target = id) {
     const reset = operation === 'reset'
     const request = new Request(base + (reset ? 'session/reset' : operation + '?workspace=' + workspace), {

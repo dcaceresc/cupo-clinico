@@ -6,13 +6,13 @@ Medición del 20 de diciembre de 2026 en Linux x86-64, AMD Ryzen 5 5600X, Node.j
 
 | Operación | Respuestas | Bytes de JSON | Sentencias SQL | Mediana | P95 |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Apertura del 16/12 | 6 | 1.923 | 26 | 4,35 ms | 5,36 ms |
-| Agendadas del 17/12 | 1 | 2.256 | 5 | 2,02 ms | 2,53 ms |
-| Primera página de espera | 1 | 1.640 | 5 | 27,13 ms | 27,93 ms |
+| Apertura del 16/12 | 6 | 1.923 | 26 | 5,28 ms | 8,14 ms |
+| Agendadas del 17/12 | 1 | 2.256 | 5 | 3,49 ms | 4,67 ms |
+| Primera página de espera | 1 | 1.640 | 5 | 38,45 ms | 54,41 ms |
 
-La apertura consulta la sesión y el reloj, y después solicita en paralelo las citas y los catálogos de especialidades, profesionales y boxes. El 16/12 solo hay una cita agendada. Su respuesta ocupa **459 bytes**. El 17/12 permite medir una página completa. La espera es la consulta más lenta de las tres. La API devuelve siete filas con el total de 5.000.
+La apertura consulta en paralelo la sesión y el reloj, y después solicita en paralelo las citas y los catálogos de especialidades, profesionales y boxes. El 16/12 solo hay una cita agendada. Su respuesta ocupa **459 bytes**. El 17/12 permite medir una página completa. La espera es la consulta más lenta de las tres. La API devuelve siete filas con el total de 5.000.
 
-Cada escenario de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la primera serie local. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
+Cada escenario de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la serie local tras retirar la API anterior. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
 
 ## Criterios del plan
 
@@ -25,11 +25,11 @@ Cada escenario de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 
 | Peticiones idénticas simultáneas | 0 | 0 en el recorrido de navegación |
 | Errores de TypeScript | 0 | 0 |
 
-Playwright observa las peticiones de Chromium contra la vista previa con almacenamiento temporal en archivos. En una apertura sin sesión previa, los seis cuerpos sumaron 1.889 bytes. El benchmark de PostgreSQL incluye en la respuesta de sesión un UUID de 36 caracteres en lugar de `null`, lo que explica los 34 bytes adicionales. Comprueba la carga inicial, el cambio al día siguiente, el regreso desde caché, la espera, los informes y el avance del reloj. La prueba de PostgreSQL verifica por separado el contenido y orden de las 50 páginas de 100 pacientes. Los tiempos varían con la carga del equipo y se informan sin imponer un umbral en CI.
+Playwright observa las peticiones de Chromium contra la vista previa con PostgreSQL en la base temporal `cupo_test`. En una apertura sin sesión previa, los seis cuerpos sumaron 1.889 bytes. El benchmark de PostgreSQL incluye en la respuesta de sesión un UUID de 36 caracteres en lugar de `null`, lo que explica los 34 bytes adicionales. Comprueba la carga inicial, el cambio al día siguiente, el regreso desde caché, la espera, los informes y el avance del reloj. La prueba de PostgreSQL verifica por separado el contenido y orden de las 50 páginas de 100 pacientes. Los tiempos varían con la carga del equipo y se informan sin imponer un umbral en CI.
 
 ## Reproducción
 
-Prepara `.env.db` y levanta PostgreSQL como se explica en [el README](../README.md#postgresql-local). Las pruebas y el benchmark usan exclusivamente `cupo_test`. Ambos eliminan su sesión y sus pacientes al finalizar.
+Prepara `.env.db` y levanta PostgreSQL como se explica en [el README](../README.md#postgresql-local). Las pruebas y el benchmark usan exclusivamente `cupo_test`. La prueba de paginación y el benchmark eliminan sus propios datos. Las sesiones ficticias de Playwright permanecen hasta detener el contenedor de pruebas.
 
 ```sh
 pnpm install --frozen-lockfile

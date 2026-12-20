@@ -14,7 +14,6 @@ export const errors = {
   tooLarge: [413, 'Solicitud demasiado grande.'],
   contentType: [415, 'Usa application/json.'],
   rejected: [422, 'El estado de la cita o el horario no permite este cambio.'],
-  unconfigured: [503, 'Configura el almacenamiento de la API.'],
   unavailable: [503, 'No se pudo acceder al almacenamiento de la agenda.'],
 } as const
 

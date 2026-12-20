@@ -106,7 +106,6 @@ export async function writeResource(
   if (!input || !workspace) return apiError('invalidAction')
   try {
     const agenda = await service()
-    if (!agenda) return apiError('unconfigured')
     const result = await agenda.mutate(workspace, input, create)
     return typeof result === 'string' ? apiError(result) : apiSuccess(result)
   } catch {

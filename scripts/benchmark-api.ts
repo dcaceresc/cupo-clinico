@@ -21,7 +21,7 @@ const db = drizzle(connection.db.$client, {
 
 async function benchmark(key: string) {
   const service = await postgresService(db)
-  const read = resourceReader({ database: () => db, legacy: service, service: async () => service, now: Date.now })
+  const read = resourceReader({ database: () => db, service: async () => service, now: Date.now })
   async function get(resource: Resource, params = '') {
     const request = new Request('http://localhost/api/v1/' + resource + '?workspace=' + key + params)
     const response = await readResource(request, key, resource, undefined, read)
@@ -47,8 +47,7 @@ async function benchmark(key: string) {
   }
 
   const opening = await measure('Opening', async () => {
-    const session = await get('session')
-    const clock = await get('clock')
+    const [session, clock] = await Promise.all([get('session'), get('clock')])
     return [
       session,
       clock,

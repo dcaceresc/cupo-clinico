@@ -6,7 +6,7 @@ import { automaticCloseTime, availableCandidates, risk, simulatedTime, waitingOr
 const compare = (a: string, b: string) => a.localeCompare(b)
 const unique = <T>(rows: T[]) => [...new Set(rows)].sort()
 
-// Adaptar la demo local y las sesiones de archivos y Redis al mismo contrato que las proyecciones SQL.
+// Adaptar la demo sin conexión al mismo contrato que las proyecciones SQL.
 export function memoryResource(data: DemoData, state: AgendaState, q: ResourceQuery, now: number) {
   const { agenda, waiting, events, recoveries, clock } = state
   const dateMatches = (at: string) =>
