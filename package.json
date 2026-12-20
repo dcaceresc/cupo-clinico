@@ -5,10 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
+    "check": "astro check && tsc --noEmit",
     "build": "astro build",
-    "preview": "vite preview --config server/preview.mjs",
-    "test": "node --test --test-reporter=spec test/*.test.mjs",
-    "build:offline": "astro build && node scripts/offline.mjs"
+    "preview": "vite preview --config server/preview.ts",
+    "test": "node --test --test-reporter=spec test/*.test.ts",
+    "build:offline": "astro build && node scripts/offline.ts"
   },
   "engines": {
     "node": "26.x",
@@ -21,8 +22,11 @@
     "sweetalert2": "11.26.25"
   },
   "devDependencies": {
+    "@astrojs/check": "^0.9.12",
     "@tailwindcss/vite": "4.3.5",
+    "@types/node": "^26.6.12",
     "tailwindcss": "4.3.5",
+    "typescript": "^6.0.3",
     "vite": "8.4.4"
   }
 }

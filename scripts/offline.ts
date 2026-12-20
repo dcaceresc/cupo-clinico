@@ -6,7 +6,7 @@ const stylesheet = html.match(/<link rel="stylesheet" href="(\/_astro\/[^"]+\.cs
 const script = html.match(/<script type="module" src="(\/_astro\/[^"]+\.js)"><\/script>/)
 if (!stylesheet || !script) throw new Error('Compiled demo assets were not found.')
 
-const load = (match) => readFile(new URL(match[1].slice(1), dist), 'utf8')
+const load = (match: RegExpMatchArray) => readFile(new URL(match[1].slice(1), dist), 'utf8')
 const [styles, js, font, ofl, mdi] = await Promise.all([
   load(stylesheet), load(script), readFile(new URL('fonts/montserrat.woff2', dist)),
   readFile(new URL('fonts/OFL.txt', dist), 'utf8'), readFile(new URL('mdi-LICENSE.txt', dist), 'utf8'),

@@ -1,11 +1,13 @@
-import { initialState, processAgenda } from './agenda.mjs'
+import type { AgendaAction, AgendaState, DemoData } from './agenda-types.ts'
+import { initialState, processAgenda } from './agenda.ts'
 
 // Compartir una sola agenda entre las pestañas que abren el mismo archivo.
-export function offlineSession(data, key, storage, locks) {
+export function offlineSession(data: DemoData, key: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null, locks?: LockManager) {
   let previous = storage?.getItem(key) ?? null
   let current = restore(previous)
 
-  function restore(raw) {
+  function restore(raw: string | null): AgendaState {
+    if (!raw) return initialState(data)
     try {
       const saved = JSON.parse(raw)
       if (Array.isArray(saved?.agenda) && Array.isArray(saved.waiting) && Array.isArray(saved.events)
@@ -16,9 +18,9 @@ export function offlineSession(data, key, storage, locks) {
     return initialState(data)
   }
 
-  function run(input, fresh = false) {
+  function run(input?: AgendaAction, fresh = false) {
     const expected = previous
-    function update() {
+    function update(): { state: AgendaState, accepted: boolean, conflict?: boolean } {
       const raw = storage?.getItem(key) ?? null
       if (raw !== previous) {
         current = restore(raw)

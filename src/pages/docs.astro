@@ -1,8 +1,10 @@
 ---
 import { ScalarComponent } from '@scalar/astro'
 import { readFile } from 'node:fs/promises'
+import type openapi from '../../public/openapi.json'
 
-const spec = JSON.parse(await readFile('public/openapi.json', 'utf8'))
+const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'utf8'))
+
 ---
 <!doctype html>
 <html lang="es">

@@ -1,13 +1,16 @@
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import type { AgendaState } from '../src/lib/agenda-types.ts'
+import data from '../src/data/demo.json' with { type: 'json' }
+import examples from './ejemplos.json' with { type: 'json' }
 import test from 'node:test'
-import { agendaReader, parseQuery } from '../src/lib/agenda-query.mjs'
-import { manualAbsenceStart, reference, cancel, candidates, initialState, respond, risk, transition } from '../src/lib/agenda.mjs'
+import { agendaReader, parseQuery } from '../src/lib/agenda-query.ts'
+import { manualAbsenceStart, reference, cancel, candidates, initialState, respond, risk, transition } from '../src/lib/agenda.ts'
 
-const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url)))
-const data = read('../src/data/demo.json')
-const examples = read('./ejemplos.json')
-const original = (state, id) => state.agenda.find((row) => row.cita_id === id)
+function original(state: AgendaState, id: string) {
+  const row = state.agenda.find(row => row.cita_id === id)
+  assert.ok(row, id)
+  return row
+}
 
 test('CA1: order by priority and waiting time within the same center', () => {
   const state = initialState(data)
@@ -24,10 +27,10 @@ test('CA2: record rejection, advance the queue and preserve the original appoint
   const state = initialState(data)
   const id = 'CIT-0068'
   assert.equal(cancel(state, id, '2026-12-17 08:55'), true)
-  assert.equal(state.recoveries[id].offers.at(-1).paciente_id, examples.CA2.ofertas[0].paciente_id)
+  assert.equal(state.recoveries[id].offers.at(-1)?.paciente_id, examples.CA2.ofertas[0].paciente_id)
   assert.equal(respond(state, id, 'rejected'), true)
   assert.equal(state.recoveries[id].offers.length, examples.CA2.esperado_ofertas_registradas)
-  assert.equal(state.recoveries[id].offers.at(-1).paciente_id, examples.CA2.esperado_siguiente)
+  assert.equal(state.recoveries[id].offers.at(-1)?.paciente_id, examples.CA2.esperado_siguiente)
   assert.equal(respond(state, id, 'accepted'), true)
   assert.equal(respond(state, id, 'accepted'), false)
   assert.equal(original(state, id).estado, 'cancelada')
@@ -51,6 +54,8 @@ test('CA3: release a slot with 60 minutes of notice but not with 30', () => {
 test('CA4: prevent marking an attended appointment as a no-show', () => {
   const state = initialState(data)
   const appointment = state.agenda.find((row) => row.estado === examples.CA4.estado_actual)
+  assert.ok(appointment)
+  assert.equal(examples.CA4.intento, 'no_asistio')
   assert.equal(transition(state, appointment.cita_id, examples.CA4.intento, '2026-12-17 12:00'), false)
   assert.equal(appointment.estado, examples.CA4.estado_actual)
   assert.deepEqual(state.events, [])
@@ -106,12 +111,12 @@ test('R5/R6: record unanswered calls and prevent room conflicts', () => {
   assert.equal(state.recoveries[id].offers[1].paciente_id, 'PAC-014')
   state.agenda.push({ ...original(state, id), cita_id: 'otro', fecha_hora: '2026-12-17 09:45', estado: 'confirmada' })
   assert.equal(respond(state, id, 'accepted', at), false)
-  assert.equal(state.recoveries[id].offers.at(-1).reply, 'pending')
-  assert.equal(original(state, id + '-R'), undefined)
+  assert.equal(state.recoveries[id].offers.at(-1)?.reply, 'pending')
+  assert.equal(state.agenda.find(row => row.cita_id === id + '-R'), undefined)
 })
 
 test('R2: allow manual no-shows strictly between the start and end', () => {
-  for (const status of ['agendada', 'confirmada']) {
+  for (const status of ['agendada', 'confirmada'] as const) {
     const state = initialState(data)
     const row = original(state, 'CIT-0049')
     row.estado = status
@@ -129,7 +134,7 @@ test('R2: allow manual no-shows strictly between the start and end', () => {
 test('R5: show only open offers and preserve history after acceptance', () => {
   const state = initialState(data)
   const read = agendaReader(data)
-  const view = () => read(state)(parseQuery(new URLSearchParams()))
+  const view = () => read(state)(parseQuery(new URLSearchParams())!)
   const id = 'CIT-0068'
   assert.ok(cancel(state, id, '2026-12-17 08:55'))
   assert.ok(cancel(state, 'CIT-0049', '2026-12-16 13:30'))
@@ -142,7 +147,7 @@ test('R5: show only open offers and preserve history after acceptance', () => {
   assert.deepEqual(view().slots.map(row => row.cita_id), ['CIT-0054'])
   assert.ok(respond(state, 'CIT-0054', 'accepted'))
   assert.deepEqual(view().slots, [])
-  assert.equal(view().state.recoveries[id].offers.at(-1).reply, 'accepted')
+  assert.equal(view().state.recoveries[id].offers.at(-1)?.reply, 'accepted')
   assert.equal(original(state, id + '-R').estado, 'confirmada')
 })
 
@@ -153,7 +158,7 @@ test('R3/R4: offer simultaneous slots to different patients and respect priority
   const second = 'CIT-0069'
   assert.ok(cancel(state, first, at))
   assert.ok(cancel(state, second, at))
-  const pending = id => state.recoveries[id].offers.at(-1).paciente_id
+  const pending = (id: string) => state.recoveries[id].offers.at(-1)?.paciente_id
   assert.equal(pending(first), 'PAC-022')
   assert.equal(pending(second), 'PAC-014')
   assert.ok(respond(state, first, 'rejected', at))
@@ -248,7 +253,7 @@ test('R3/R5: accepting one slot withdraws the other offer and advances its queue
 })
 
 test('R5: rejecting or missing a call preserves the independent offer', () => {
-  for (const reply of ['rejected', 'unanswered']) {
+  for (const reply of ['rejected', 'unanswered'] as const) {
     const state = initialState(data)
     for (const id of ['CIT-0068', 'CIT-0084']) assert.ok(cancel(state, id, reference))
     assert.ok(respond(state, 'CIT-0068', reply))
@@ -262,10 +267,10 @@ test('Daily agenda filters leave pending offers and management metrics global', 
   const state = initialState(data)
   assert.ok(cancel(state, 'CIT-0068', '2026-12-17 08:55'))
   const query = agendaReader(data)(state)
-  const all = query(parseQuery(new URLSearchParams()))
+  const all = query(parseQuery(new URLSearchParams())!)
   for (const group of ['scheduled', 'confirmed', 'history']) {
     const day = '2026-12-16'
-    const view = query(parseQuery(new URLSearchParams({ desde: day, hasta: day, group })))
+    const view = query(parseQuery(new URLSearchParams({ desde: day, hasta: day, group }))!)
     assert.ok(view.state.agenda.every(row => row.fecha_hora.startsWith(day)))
     assert.deepEqual(view.slots.map(row => row.cita_id), ['CIT-0068'])
     assert.deepEqual(view.report, all.report)

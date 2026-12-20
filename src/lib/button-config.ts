@@ -20,4 +20,4 @@ export const buttons = {
   previous: { label: 'Página anterior', icon: 'chevron-left', variant: 'neutral', size: 'sm' },
   next: { label: 'Página siguiente', icon: 'chevron-right', variant: 'neutral', size: 'sm' },
   theme: { label: 'Cambiar a modo oscuro', icon: 'weather-night', variant: 'neutral' },
-}
+} as const

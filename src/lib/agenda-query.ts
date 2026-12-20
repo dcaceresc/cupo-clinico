@@ -1,36 +1,47 @@
-import { absenceCounts, automaticCloseTime, reference, stamp } from './agenda.mjs'
+import type { AgendaState, Appointment, DemoData } from './agenda-types.ts'
+import { absenceCounts, automaticCloseTime, reference, stamp } from './agenda.ts'
 
-const validDate = value => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(stamp(value))
+export type Group = 'scheduled' | 'confirmed' | 'history'
+type Query = NonNullable<ReturnType<typeof parseQuery>>
+type Slot = Pick<Appointment, 'cita_id' | 'fecha_hora' | 'especialidad' | 'box' | 'profesional_id' | 'duracion_min'>
+type Reminder = Pick<Appointment, 'paciente_id' | 'fecha_hora' | 'especialidad'> & { absences: number }
+type Snapshot = ReturnType<typeof agendaReader>
+export type AgendaView = ReturnType<ReturnType<Snapshot>>
+export type AgendaResponse = AgendaView & { version: number, serverNow: number, workspace?: string }
+export type AgendaResult = AgendaResponse | { message: string }
+
+const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(stamp(value))
   && new Date(stamp(value)).toISOString().slice(0, 10) === value
-export const normalizePatientCode = value => value.toUpperCase().replace(/[-\s]/g, '')
+export const normalizePatientCode = (value: string) => value.toUpperCase().replace(/[-\s]/g, '')
 
-export function parseQuery(params) {
+export function parseQuery(params: URLSearchParams) {
   const group = params.get('group') ?? 'scheduled'
   const desde = params.get('desde')
   const hasta = params.get('hasta')
   const page = params.get('page') ?? '1'
   const limit = params.get('limit') ?? '20'
-  if (!['scheduled', 'confirmed', 'history'].includes(group) || (desde !== null && !validDate(desde)) || (hasta !== null && !validDate(hasta))
+  if ((group !== 'scheduled' && group !== 'confirmed' && group !== 'history') || (desde !== null && !validDate(desde)) || (hasta !== null && !validDate(hasta))
     || (desde && hasta && desde > hasta) || !/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page))
     || !/^[1-9]\d*$/.test(limit) || Number(limit) > 100) return null
-  return { group, desde, hasta, page: Number(page), limit: Number(limit),
+  return { group: group as Group, desde, hasta, page: Number(page), limit: Number(limit),
     patient: normalizePatientCode(params.get('patient') || ''), specialty: params.get('specialty'),
     professional: params.get('professional'), box: params.get('box') }
 }
 
-export function agendaReader(data) {
-  const values = key => [...new Set(data.agenda.map(row => row[key]))].sort((a, b) => a.localeCompare(b, 'es'))
+export function agendaReader(data: DemoData) {
+  const values = (key: 'especialidad' | 'profesional_id' | 'box') => [...new Set(data.agenda.map(row => row[key]))].sort((a, b) => a.localeCompare(b, 'es'))
   const filters = { specialty: values('especialidad'), professional: values('profesional_id'), box: values('box') }
   const previous = data.agenda.filter(row => row.estado === 'cancelada').length
   const absences = absenceCounts(data.historial_asistencia)
-  const withRisk = row => row && ({ ...row, risk: absences.get(row.paciente_id) >= 2 })
+  const withRisk = (row: Appointment) => ({ ...row, risk: (absences.get(row.paciente_id) ?? 0) >= 2 })
 
   // Crear el índice una vez por versión de la agenda. Al cambiar el rango solo se recorren los días indexados.
-  return function snapshot(state) {
-    const days = new Map()
-    const slots = []
-    let nextCloseAt = null
-    const report = { previous, missed: 0, reminders: [] }
+  return function snapshot(state: AgendaState) {
+    const days = new Map<string, Appointment[]>()
+    const slots: Slot[] = []
+    let nextCloseAt: string | null = null
+    const reminders: Reminder[] = []
+    const report = { previous, missed: 0, reminders }
     for (const row of state.agenda) {
       const { cita_id, paciente_id, fecha_hora, especialidad, box, estado } = row
       const day = fecha_hora.slice(0, 10)
@@ -38,24 +49,25 @@ export function agendaReader(data) {
       const closeAt = automaticCloseTime(row)
       if (closeAt && (!nextCloseAt || closeAt < nextCloseAt)) nextCloseAt = closeAt
       if (!days.has(day)) days.set(day, [])
-      days.get(day).push(row)
+      days.get(day)!.push(row)
       if (state.recoveries[cita_id]?.status === 'open')
         slots.push({ cita_id, fecha_hora, especialidad, box, profesional_id: row.profesional_id, duracion_min: row.duracion_min })
       if (estado === 'no_asistio') report.missed++
-      if (['agendada', 'confirmada'].includes(estado) && fecha_hora >= reference && absences.get(paciente_id) >= 2)
-        report.reminders.push({ paciente_id, fecha_hora, especialidad, absences: absences.get(paciente_id) })
+      const missed = absences.get(paciente_id) ?? 0
+      if (['agendada', 'confirmada'].includes(estado) && fecha_hora >= reference && missed >= 2)
+        report.reminders.push({ paciente_id, fecha_hora, especialidad, absences: missed })
     }
     slots.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora))
     report.reminders.sort((a, b) => b.absences - a.absences || a.fecha_hora.localeCompare(b.fecha_hora))
     const dates = [...days.keys()].sort()
     for (const rows of days.values()) rows.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora) || a.cita_id.localeCompare(b.cita_id))
 
-    function collect({ desde, hasta, patient, specialty, professional, box }) {
-      const groups = { scheduled: [], confirmed: [], history: [] }
+    function collect({ desde, hasta, patient, specialty, professional, box }: Partial<Query>) {
+      const groups: Record<Group, Appointment[]> = { scheduled: [], confirmed: [], history: [] }
       for (const date of dates) {
         if (desde && date < desde) continue
         if (hasta && date > hasta) break
-        for (const row of days.get(date)) {
+        for (const row of days.get(date)!) {
           if ((patient && !normalizePatientCode(row.paciente_id).includes(patient)) || (specialty && row.especialidad !== specialty)
             || (professional && row.profesional_id !== professional) || (box && row.box !== box)) continue
           const tab = row.estado === 'agendada' ? 'scheduled' : ['confirmada', 'llego'].includes(row.estado) ? 'confirmed' : 'history'
@@ -67,17 +79,22 @@ export function agendaReader(data) {
     }
 
     const all = collect({})
-    return function query(filtersQuery, id) {
+    return function query(filtersQuery: Query, id?: string) {
       const { desde, hasta, group, limit, patient, specialty, professional, box } = filtersQuery
       const groups = desde || hasta || patient || specialty || professional || box ? collect(filtersQuery) : all
-      const counts = Object.fromEntries(Object.entries(groups).map(([key, rows]) => [key, rows.length]))
+      const counts: Record<Group, number> = {
+        scheduled: groups.scheduled.length,
+        confirmed: groups.confirmed.length,
+        history: groups.history.length,
+      }
+      const appointment = id && state.agenda.find(row => row.cita_id === id)
       const matches = groups[group]
       const total = matches.length
       const page = Math.min(filtersQuery.page, Math.max(1, Math.ceil(total / limit)))
       const start = (page - 1) * limit
       return { state: { ...state, agenda: matches.slice(start, start + limit).map(withRisk) },
         pagination: { desde, hasta, group, page, limit, counts, total }, filters, report, slots, nextCloseAt,
-        appointment: id && withRisk(state.agenda.find(row => row.cita_id === id)) }
+        appointment: appointment && withRisk(appointment) }
     }
   }
 }

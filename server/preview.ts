@@ -1,4 +1,4 @@
-import agendaApi from './vite.mjs'
+import agendaApi from './vite.ts'
 
 export default {
   appType: 'mpa',

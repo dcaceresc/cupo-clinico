@@ -1,26 +1,29 @@
+import type { AgendaStore } from '../server/store.ts'
+import type { AgendaAction, AgendaState } from '../src/lib/agenda-types.ts'
+import type { AgendaResponse } from '../src/lib/agenda-query.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { agendaAPI } from '../server/agenda-api.mjs'
+import { agendaAPI } from '../server/agenda-api.ts'
 import data from '../src/data/demo.json' with { type: 'json' }
-import { reference, simulatedTime } from '../src/lib/agenda.mjs'
-import { offlineSession } from '../src/lib/offline-session.mjs'
+import { reference, simulatedTime } from '../src/lib/agenda.ts'
+import { offlineSession } from '../src/lib/offline-session.ts'
 
 function session() {
   let now = 1_800_000_000_000
-  let saved = null
-  const store = {
+  let saved: string | null = null
+  const store: AgendaStore = {
     read: async () => saved,
-    compareAndSet: async (key, before, next) => {
+    compareAndSet: async (_key, before, next) => {
       if (saved !== before) return false
       saved = next
       return true
     },
   }
   const api = agendaAPI(store, () => now)
-  let workspace
+  let workspace: string | undefined
   let version = 0
 
-  async function request(input, status = 200, appointment = 'CIT-0068') {
+  async function request(input?: AgendaAction & { version?: number }, status = 200, appointment = 'CIT-0068') {
     const url = new URL('http://localhost/api/agenda')
     if (workspace) url.searchParams.set('workspace', workspace)
     if (!input) url.searchParams.set('appointment', appointment)
@@ -30,7 +33,7 @@ function session() {
       body: JSON.stringify({ version, ...input }),
     } : {}))
     assert.equal(response.status, status)
-    const payload = await response.json()
+    const payload: AgendaResponse = await response.json()
     if (response.ok) {
       assert.equal(payload.serverNow, now)
       workspace = payload.workspace
@@ -38,15 +41,15 @@ function session() {
     }
     return payload
   }
-  return { request, advance: ms => { now += ms } }
+  return { request, advance: (ms: number) => { now += ms } }
 }
 
 const id = 'CIT-0068'
-const start = at => ({ action: 'clock', at: '2026-12-17 ' + at })
+const start = (at: string): AgendaAction => ({ action: 'clock', at: '2026-12-17 ' + at })
 
 test('R2: use server seconds for both cancellation actions and ignore supplied timestamps', async () => {
-  for (const action of ['cancel', 'transition']) {
-    for (const [elapsed, status] of [[0, 'open'], [999, 'open'], [1000, 'late'], [55_000, 'late']]) {
+  for (const action of ['cancel', 'transition'] as const) {
+    for (const [elapsed, status] of [[0, 'open'], [999, 'open'], [1000, 'late'], [55_000, 'late']] as const) {
       const { request, advance } = session()
       await request(start('09:00'))
       advance(elapsed)
@@ -74,6 +77,7 @@ test('R1: reject future attendance and resolve current actions without client ti
   await request({ action: 'transition', status: 'atendida', id, at: '2026-12-17 10:00' }, 422)
   advance(60_000)
   const attended = await request({ action: 'transition', status: 'atendida', id })
+  assert.ok(attended.appointment)
   assert.equal(attended.appointment.estado, 'atendida')
   assert.equal(attended.state.events[0].at, '2026-12-17 10:00:00')
 })
@@ -89,7 +93,7 @@ test('R5: expire offers before accepting replies and persist closures on rejecte
   await request({ action: 'respond', id, reply: 'accepted', at: '2026-12-17 09:59' }, 422)
   const result = await request()
   assert.equal(result.version, rejected.version + 1)
-  assert.equal(result.state.recoveries[id].offers.at(-1).reply, 'unavailable')
+  assert.equal(result.state.recoveries[id].offers.at(-1)?.reply, 'unavailable')
   assert.equal(result.slots.length, 0)
 })
 
@@ -101,6 +105,7 @@ test('R1: concurrent reads after suspension close appointments once and refresh 
   const results = await Promise.all([request(), request(), request()])
   for (const result of results) {
     assert.equal(result.version, initial.version + 1)
+    assert.ok(result.appointment)
     assert.equal(result.appointment.estado, 'no_asistio')
     assert.equal(result.state.events.filter(item => item.appointment === id).length, 1)
   }
@@ -109,29 +114,30 @@ test('R1: concurrent reads after suspension close appointments once and refresh 
 })
 
 test('R1: an offline tab cannot overwrite another arrival when closing appointments', async () => {
-  const map = new Map()
-  const storage = { getItem: key => map.get(key), setItem: (key, value) => map.set(key, value) }
+  const map = new Map<string, string>()
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }
   const open = () => offlineSession(data, 'offline-test', storage, navigator.locks)
   const first = open()
   await first.run(start('09:29'))
   const second = open()
-  const arrival = { action: 'transition', id: 'CIT-0053', status: 'llego' }
+  const arrival = { action: 'transition', id: 'CIT-0053', status: 'llego' } as const
   assert.ok((await first.run({ ...arrival, status: 'confirmada' })).accepted)
   assert.ok((await first.run(arrival)).accepted)
-  const saved = JSON.parse(map.get('offline-test'))
+  const saved: AgendaState = JSON.parse(map.get('offline-test')!)
+  assert.ok(saved.clock)
   saved.clock.startedAt -= 61_000
   map.set('offline-test', JSON.stringify(saved))
   await second.run({ action: 'tick' })
   const latest = open().initial
-  assert.equal(latest.agenda.find(row => row.cita_id === arrival.id).estado, 'llego')
-  assert.equal(latest.agenda.find(row => row.cita_id === 'CIT-0054').estado, 'cancelada')
+  assert.equal(latest.agenda.find(row => row.cita_id === arrival.id)?.estado, 'llego')
+  assert.equal(latest.agenda.find(row => row.cita_id === 'CIT-0054')?.estado, 'cancelada')
   assert.ok((await first.run({ action: 'cancel', id })).conflict)
   assert.equal(open().initial.recoveries[id], undefined)
 })
 
 test('R1: restarting the offline demo restores the agenda and persists a running clock', async () => {
-  const map = new Map()
-  const storage = { getItem: key => map.get(key), setItem: (key, value) => map.set(key, value) }
+  const map = new Map<string, string>()
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }
   const open = () => offlineSession(data, 'reset-test', storage, navigator.locks)
   const session = open()
   await session.run(start('09:40'))
@@ -142,6 +148,7 @@ test('R1: restarting the offline demo restores the agenda and persists a running
   assert.deepEqual(reset.state.recoveries, {})
   assert.deepEqual(reset.state.agenda, data.agenda)
   const { clock } = open().initial
+  assert.ok(clock)
   assert.equal(simulatedTime(clock, clock.startedAt), '2026-12-16 12:00:00')
   assert.equal(simulatedTime(clock, clock.startedAt + 1000), '2026-12-16 12:00:01')
 })

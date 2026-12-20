@@ -2,7 +2,7 @@
 @import "./buttons.css";
 @source "../pages/index.astro";
 @source "../components";
-@source "../lib/dashboard.mjs";
+@source "../lib/dashboard.ts";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 @font-face {
