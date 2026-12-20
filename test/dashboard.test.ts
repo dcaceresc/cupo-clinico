@@ -138,3 +138,94 @@ test('R5: invalidate waiting patients only on acceptance and scope replies to th
   await client.write(workspace, { ...command, version: 1 })
   assert.equal(request, '/api/v1/offers/CIT-0068%3APAC-022/response?workspace=' + workspace)
 })
+
+test('R1: replace the cache when another tab switches workspaces during a pending read', async t => {
+  const controller = createDashboard()
+  const next = crypto.randomUUID()
+  const slow = Promise.withResolvers<Response>()
+  let delay = false
+  let signal: AbortSignal | null | undefined
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    const switched = url.includes(next)
+    if (url.includes('/session')) return Response.json({ data: { workspace: switched ? next : workspace, version: 1 } })
+    if (delay && !switched) {
+      signal = init.signal
+      return slow.promise
+    }
+    return switched ? clock(reference) : clock('2026-12-17 09:30')
+  })
+  t.after(controller.start(client, workspace))
+  await setImmediate()
+  const old = controller.options('waiting', { page: 1 }).queryKey
+  controller.cache.setQueryData([...old], { data: [] })
+  controller.selectDay('2026-12-18')
+  delay = true
+  const stale = controller.refresh()
+  await controller.refresh(next)
+  slow.resolve(clock('2026-12-17 09:31', 2))
+  await stale
+  assert.ok(signal?.aborted)
+  assert.equal(controller.cache.getQueryData(old), undefined)
+  assert.equal(controller.get().workspace, next)
+  assert.equal(controller.get().day, '2026-12-16')
+  assert.equal(controller.get().version, 1)
+  assert.equal(controller.get().revision, 1)
+})
+
+test('R1: invalidate cached appointments and open details on an external change, keeping catalogs fresh', async t => {
+  const controller = createDashboard()
+  let version = 1
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url.includes('/clock') ? clock('2026-12-17 09:30', version) : Response.json({ data: { workspace, version } }))
+  t.after(controller.start(client, workspace))
+  await setImmediate()
+  const keys = (['appointments', 'appointment', 'events', 'slots', 'offers', 'metrics', 'reminders', 'waiting', 'boxes'] as const)
+    .map(name => controller.options(name, {}).queryKey)
+  for (const key of keys) controller.cache.setQueryData([...key], { data: [] })
+  await controller.refresh()
+  for (const key of keys) assert.equal(controller.cache.getQueryState(key)?.isInvalidated, false)
+  version++
+  await controller.refresh()
+  for (const key of keys) assert.equal(controller.cache.getQueryState(key)?.isInvalidated, key[1] !== 'boxes', key[1])
+})
+
+test('R1: process a session change received while saving an appointment', async t => {
+  const next = crypto.randomUUID()
+  const pending = Promise.withResolvers<Response>()
+  const controller = createDashboard()
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'POST') return pending.promise
+    if (url.includes('/session')) return Response.json({ data: { version: 1 } })
+    return url.includes(next) ? clock(reference) : clock('2026-12-17 09:30', 2)
+  })
+  t.after(controller.start(client, workspace))
+  await setImmediate()
+  const saving = controller.perform({ action: 'transition', id: 'CIT-0060', status: 'llego' })
+  await controller.refresh(next)
+  pending.resolve(Response.json({ data: { workspace, version: 2 } }))
+  assert.equal(await saving, undefined)
+  assert.equal(controller.get().workspace, next)
+  assert.equal(controller.get().version, 1)
+  assert.equal(controller.get().busy, false)
+})
+
+test('R1: a tab notification supersedes an in-flight clock read for the same workspace', async t => {
+  const controller = createDashboard()
+  const delayed = Promise.withResolvers<Response>()
+  let reads = 0
+  t.mock.method(globalThis, 'fetch', async (url: string) => {
+    if (url.includes('/session')) return Response.json({ data: { workspace, version: 1 } })
+    reads++
+    if (reads === 2) return delayed.promise
+    return reads === 1 ? clock(reference) : clock('2026-12-17 10:00', 2)
+  })
+  t.after(controller.start(client, workspace))
+  await setImmediate()
+  const first = controller.refresh()
+  const second = controller.refreshFromTab()
+  delayed.resolve(clock(reference))
+  await Promise.all([first, second])
+  assert.equal(controller.get().version, 2)
+  assert.equal(controller.get().day, '2026-12-17')
+  assert.equal(controller.get().error, '')
+})

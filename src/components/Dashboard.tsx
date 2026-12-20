@@ -32,14 +32,24 @@ export default function Dashboard({ days }: { days: string[] }) {
   const manager = active === 'report'
 
   useEffect(() => {
+    if (!revision) return
+    setDetail(undefined)
+    setOffer(undefined)
+    setClockOpen(false)
+    setNotice(undefined)
+    setActive(section => section === 'report' ? section : 'agenda')
+  }, [revision])
+
+  useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(undefined), 5000)
     return () => clearTimeout(timer)
   }, [notice])
 
-  function dismissOffer(expired = false) {
+  function dismissOffer(reason?: 'expired' | 'updated') {
     setOffer(undefined)
-    if (expired) setNotice({ message: 'La oferta venció al comenzar la cita.' })
+    if (reason) setNotice({ message: reason === 'expired'
+      ? 'La oferta venció al comenzar la cita.' : 'La oferta ya fue gestionada en otra pestaña.' })
     requestAnimationFrame(() => document.getElementById(controller.get().clock?.pendingCount ? 'slots-tab' : 'patient-search')?.focus())
   }
 
@@ -52,9 +62,6 @@ export default function Dashboard({ days }: { days: string[] }) {
   async function applyClock(at: string, fresh: boolean, reset = false) {
     if (!await controller.perform({ action: 'clock', at }, fresh)) return
     setClockOpen(false)
-    if (fresh) {
-      navigate(manager ? 'report' : 'agenda')
-    }
     announce(reset ? 'Demo reiniciada.' : 'Reloj actualizado.')
   }
 
@@ -112,9 +119,9 @@ export default function Dashboard({ days }: { days: string[] }) {
         {detail && !manager && <AppointmentDetail id={detail} time={time} busy={busy}
           controller={controller} onCancel={cancel} onDismiss={() => setDetail(undefined)} />}
         {offer && !manager && <OfferDialog id={offer} time={time} controller={controller}
-          busy={busy} onReply={reply} onDismiss={expired => {
-            if (!expired) announce('Oferta pendiente en Cupos disponibles.')
-            dismissOffer(expired)
+          busy={busy} onReply={reply} onDismiss={reason => {
+            if (!reason) announce('Oferta pendiente en Cupos disponibles.')
+            dismissOffer(reason)
           }} />}
       </Suspense>
       <div id="announcement" role="status" className="sr-only">{announcement}</div>

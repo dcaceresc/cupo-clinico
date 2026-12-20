@@ -82,6 +82,10 @@ Pulsa el reloj de la barra superior, elige un día del 16 al 18 de diciembre de 
 
 En la versión con API, el servidor calcula la hora de cada acción con precisión de segundos. El navegador muestra el tiempo transcurrido desde la última sincronización. Cada consulta de la sesión y cada operación válida procesan los vencimientos pendientes, incluso al regresar tras cerrar el navegador. Los cierres conservan la hora de término original. No hay un proceso en segundo plano mientras la sesión está cerrada.
 
+La interfaz actualiza los segundos de forma local. Consulta el reloj de la API al recuperar el foco, volver de una suspensión, cruzar la medianoche o alcanzar el próximo cierre de cita o vencimiento de oferta. Una escritura avisa a las demás pestañas del mismo navegador mediante el almacenamiento local. Cada pestaña vuelve a consultar el reloj y actualiza las vistas afectadas si cambia la versión de la sesión.
+
+Al reiniciar o cambiar de sesión se descartan las consultas pendientes, las páginas en caché y los diálogos de la sesión anterior. Las pestañas conservan el perfil elegido. Si el navegador bloquea el almacenamiento local, la sesión con API permanece en memoria en cada pestaña y la sincronización entre pestañas queda deshabilitada.
+
 La demo sin conexión usa el reloj del dispositivo para medir el tiempo transcurrido. Antes de guardar, vuelve a leer la agenda y verifica si otra pestaña la modificó. En navegadores con Web Locks, las escrituras se procesan de una en una. Si el navegador no admite Web Locks, usa una sola pestaña para evitar escrituras simultáneas.
 
 Al aceptar la configuración o recargar la página, la agenda muestra el día simulado. A medianoche avanza al nuevo día si estabas consultando el día actual. Navegar por el calendario solo cambia la fecha consultada. **Hoy** muestra el día del reloj. Para volver a un minuto anterior, confirma que quieres iniciar otra sesión. **Reiniciar demo** recupera los datos iniciales y arranca automáticamente el reloj el 16 de diciembre a las 12:00:00. Al recargar la página, los segundos siguen avanzando.

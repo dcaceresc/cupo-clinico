@@ -1,8 +1,8 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
 import type { AgendaClient, Change, Name, Outcome, Params, Resources } from './agenda-client.ts'
 import { ApiError } from './agenda-client.ts'
-import { reference, simulatedTime } from '../simulation-time.ts'
-import { saveWorkspace } from './workspace.ts'
+import { needsClockRefresh, reference, simulatedTime } from '../simulation-time.ts'
+import { publishChange, restoreWorkspace, saveWorkspace } from './workspace.ts'
 
 const minute = 60_000
 const hour = 60 * minute
@@ -52,6 +52,8 @@ export function createDashboard() {
   }
   let origin = 0
   let sequence = 0
+  let generation = 0
+  let pending: { workspace?: string | null } | undefined
   const listeners = new Set<() => void>()
   const now = () => client?.offline ? Date.now() : origin + performance.now()
   const time = () => simulatedTime(snapshot.clock?.clock ?? undefined, now())
@@ -62,9 +64,22 @@ export function createDashboard() {
   }
 
   async function invalidate(names: Name[], id?: string) {
-    await cache.invalidateQueries({ predicate: ({ queryKey: [key, name, params] }) =>
-      key === snapshot.workspace && names.includes(name as Name) &&
-      (!id || (name !== 'appointment' && name !== 'events') || (params as Params).id === id) })
+    const filters = {
+      predicate: ({ queryKey: [key, name, params] }: { queryKey: readonly unknown[] }) =>
+        key === snapshot.workspace && names.includes(name as Name) &&
+        (!id || (name !== 'appointment' && name !== 'events') || (params as Params).id === id),
+    }
+    // También puede estar en vuelo la primera lectura de una página, todavía sin datos en caché.
+    await cache.cancelQueries(filters)
+    await cache.invalidateQueries(filters)
+  }
+
+  function switchSession(workspace: string | null) {
+    ++sequence
+    cache.clear()
+    generation = 0
+    update({ workspace, clock: undefined, version: 0, day: reference.slice(0, 10),
+      revision: snapshot.revision + 1, error: '' })
   }
 
   async function synchronize(initial = false, change?: Command, fresh = false, result?: Outcome) {
@@ -74,24 +89,33 @@ export function createDashboard() {
     const previousDay = snapshot.clock?.simulatedAt.slice(0, 10) ?? reference.slice(0, 10)
     const load = <K extends 'clock' | 'session'>(name: K) => cache.query(resourceOptions(client, key, name))
     try {
-      const [reading, session] = await Promise.all([load('clock'), initial ? load('session') : undefined])
-      const clock = session && session.data.version > reading.meta!.version ? await load('clock') : reading
+      // No descontar del reloj el tiempo que tarda una lectura de sesión más lenta.
+      const readClock = async () => ({ response: await load('clock'), received: performance.now() })
+      const [reading, session] = await Promise.all([readClock(), initial ? load('session') : undefined])
       if (token !== sequence) return
-      const { serverNow, version } = clock.meta!
-      origin = serverNow - performance.now()
-      const day = snapshot.day === previousDay || change?.action === 'clock' ? clock.data.simulatedAt.slice(0, 10) : snapshot.day
-      const external = result ? result.version !== version : version !== snapshot.version || client.offline
-      update({ workspace: key, clock: clock.data, version, day, error: '', revision: snapshot.revision + Number(fresh) })
-      if (!initial && !fresh && !switched) {
-        if (external) await invalidate(dynamic)
+      const { response: clock, received } = session && session.data.version > reading.response.meta!.version
+        ? await readClock() : reading
+      if (token !== sequence) return
+      const { serverNow, version, generation: currentGeneration = 0 } = clock.meta!
+      origin = serverNow - received
+      const reset = fresh || (!initial && currentGeneration !== generation)
+      generation = currentGeneration
+      if (reset && !fresh) cache.clear()
+      const follow = reset || snapshot.day === previousDay || change?.action === 'clock'
+      const day = follow ? clock.data.simulatedAt.slice(0, 10) : snapshot.day
+      const external = version !== (result?.version ?? snapshot.version)
+      const previous = snapshot.clock
+      const expired = previous && needsClockRefresh(previous.clock, previous.nextCloseAt, clock.data.simulatedAt)
+      update({ workspace: key, clock: clock.data, version, day, error: '', revision: snapshot.revision + Number(reset) })
+      if (!initial && !reset && !switched) {
+        if (external || expired) await invalidate(dynamic)
         else if (change) await invalidate(affected(change), change.action === 'transition' ? change.id : undefined)
       }
     } catch (error) {
       if (token !== sequence) return
       if (key && error instanceof ApiError && ['invalidSession', 'missingSession'].includes(error.code)) {
-        saveWorkspace()
-        cache.clear()
-        update({ workspace: null, clock: undefined, version: 0, revision: snapshot.revision + 1 })
+        if (restoreWorkspace() === key) saveWorkspace()
+        switchSession(null)
         await synchronize(true)
       } else {
         // Una escritura aceptada sigue siendo válida aunque falle la lectura posterior.
@@ -105,10 +129,26 @@ export function createDashboard() {
     }
   }
 
+  async function refresh(workspace?: string | null) {
+    if (snapshot.busy) {
+      if (!pending || workspace !== undefined) pending = { workspace }
+      return
+    }
+    if (workspace !== undefined && workspace !== snapshot.workspace) switchSession(workspace)
+    await synchronize(!snapshot.clock)
+  }
+
+  function refreshFromTab(workspace?: string | null) {
+    // Un aviso de escritura puede llegar durante una lectura de la versión anterior.
+    if (!snapshot.busy) void cache.cancelQueries({ queryKey: [snapshot.workspace, 'clock'] })
+    return refresh(workspace)
+  }
+
   async function perform(change: Command, fresh = false) {
     if (snapshot.busy || !snapshot.clock) return
     ++sequence
     update({ busy: true, error: '' })
+    let saved: Outcome | undefined
     try {
       await cache.cancelQueries({ queryKey: [snapshot.workspace, 'clock'] })
       const result = await client.write(snapshot.workspace, { ...change, version: snapshot.version }, fresh)
@@ -116,15 +156,24 @@ export function createDashboard() {
         if (!client.offline) saveWorkspace(result.workspace ?? undefined)
         await cache.cancelQueries()
         cache.clear()
+      } else if (result.workspace && !client.offline) {
+        publishChange(result.workspace, result.version)
       }
       await synchronize(false, change, fresh, result)
-      return result
+      saved = result
     } catch (error) {
       await synchronize()
       update({ error: error instanceof ApiError ? error.message : 'No se pudo guardar el cambio. Revisa la conexión.' })
     } finally {
       update({ busy: false })
+      if (pending) {
+        const next = pending
+        pending = undefined
+        await refresh(next.workspace)
+      }
     }
+    // No abrir diálogos con el resultado de la sesión que se acaba de abandonar.
+    if (saved?.workspace === snapshot.workspace && (saved.generation ?? 0) === generation) return saved
   }
 
   return {
@@ -136,9 +185,7 @@ export function createDashboard() {
       return () => { listeners.delete(listener) }
     },
     selectDay: (day: string) => update({ day }),
-    async refresh() {
-      if (!snapshot.busy) await synchronize(!snapshot.clock)
-    },
+    refresh, refreshFromTab,
     start(source: AgendaClient, saved?: string) {
       client = source
       update({ workspace: saved ?? null })

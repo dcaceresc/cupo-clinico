@@ -2,6 +2,7 @@ import type { Appointment, AgendaState } from '../src/lib/agenda-types.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import data from '../src/data/demo.json' with { type: 'json' }
+import { needsClockRefresh } from '../src/lib/simulation-time.ts'
 import { agendaReader, parseQuery } from '../src/lib/agenda-query.ts'
 import { advanceClock, cancel, configureClock, initialState, simulatedTime, transition } from '../src/lib/agenda.ts'
 
@@ -115,4 +116,16 @@ test('R1/R2: open manual registration at 09:31 and close outstanding appointment
     assert.deepEqual(state.events.filter(item => item.appointment === id).map(item => item.at), ['2026-12-17 ' + time])
     assert.equal(state.recoveries[id], undefined)
   }
+})
+
+test('R1/R5: local seconds trigger synchronization only at a deadline or a day boundary', () => {
+  const clock = { at: '2026-12-17 09:30', startedAt: 0 }
+  const deadline = '2026-12-17 10:00'
+  assert.equal(needsClockRefresh(null, deadline, '2026-12-17 10:00:00'), false)
+  for (const elapsed of [0, 60_000, 1_799_999]) {
+    assert.equal(needsClockRefresh(clock, deadline, simulatedTime(clock, elapsed)), false)
+  }
+  assert.equal(needsClockRefresh(clock, deadline, simulatedTime(clock, 1_800_000)), true)
+  assert.equal(needsClockRefresh(clock, null, '2026-12-18 00:00:00'), true)
+  assert.equal(needsClockRefresh({ ...clock, day: '2026-12-18' }, null, '2026-12-18 00:00:00'), false)
 })
