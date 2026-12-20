@@ -1,24 +1,43 @@
+import type { AgendaAction, DemoData, NextStatus, Reply, Status } from './agenda-types.ts'
+import type { AgendaResponse, AgendaResult, AgendaView, Group } from './agenda-query.ts'
 import Swal from 'sweetalert2'
-import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { offlineSession } from './offline-session.mjs'
-import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
+import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.ts'
+import { offlineSession } from './offline-session.ts'
+import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.ts'
 
-const $ = (id) => document.getElementById(id)
-function setTooltip(button, label) {
-  button.setAttribute('aria-label', label)
-  button.querySelector('.btn-tooltip').textContent = label
+type ViewName = 'agenda' | 'waiting' | 'report'
+type ReportName = 'history' | 'reminders'
+type FilterName = 'agenda' | 'waiting' | ReportName
+type Control = HTMLInputElement | HTMLSelectElement | HTMLButtonElement
+
+function $(id: string): HTMLElement
+function $<T extends HTMLElement>(id: string, type: new () => T): T
+function $(id: string, type = HTMLElement) {
+  const element = document.getElementById(id)
+  if (!(element instanceof type)) throw new Error(`Missing or invalid element: ${id}`)
+  return element
 }
 
-function actionButton(action, attributes = {}, label) {
-  const button = $('btn-' + action).content.firstElementChild.cloneNode(true)
+function buttonTemplate(action: string) {
+  const button = $('btn-' + action, HTMLTemplateElement).content.firstElementChild
+  if (!(button instanceof HTMLButtonElement)) throw new Error(`Missing button template: ${action}`)
+  return button
+}
+
+function setTooltip(button: HTMLElement, label: string) {
+  button.setAttribute('aria-label', label)
+  button.querySelector('.btn-tooltip')!.textContent = label
+}
+
+function actionButton(action: NextStatus | 'detail' | 'offers', attributes: Record<string, string> = {}) {
+  const button = buttonTemplate(action).cloneNode(true) as HTMLButtonElement
   for (const [name, value] of Object.entries(attributes)) button.setAttribute(name, value)
-  if (label) button.querySelector('.btn-label').textContent = label
   return button.outerHTML
 }
 
 const themeToggle = $('theme-toggle')
 
-function applyTheme(dark) {
+function applyTheme(dark: boolean) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light'
   themeToggle.setAttribute('aria-pressed', String(dark))
   setTooltip(themeToggle, dark ? 'Cambiar a modo claro' : 'Cambiar a modo oscuro')
@@ -28,7 +47,7 @@ applyTheme(document.documentElement.dataset.theme === 'dark')
 themeToggle.addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme !== 'dark')
   try {
-    localStorage.setItem('cupo-clinico-theme', document.documentElement.dataset.theme)
+    localStorage.setItem('cupo-clinico-theme', document.documentElement.dataset.theme!)
   } catch { /* El tema seleccionado sigue activo en esta página. */ }
 })
 
@@ -36,59 +55,64 @@ const offline = location.protocol === 'file:'
 $('api-docs-link').hidden = offline
 const storageKey = offline ? 'cupo-clinico-offline-v2' : 'cupo-clinico-workspace-v2'
 const replies = { pending: 'Pendiente', accepted: 'Aceptó', rejected: 'Rechazó', unanswered: 'No contestó', unavailable: 'Descartada' }
-let workspace
+let workspace: string | undefined
 let version = 0
 let busy = false
-let loading
-const data = offline ? JSON.parse($('offline-data').textContent) : { agenda: [], lista_espera: [] }
-const snapshot = offline && agendaReader(data)
-let view
+let loading: Promise<void> = Promise.resolve()
+
+function createLocalSession() {
+  const data: DemoData = JSON.parse($('offline-data').textContent)
+  return { ...offlineSession(data, storageKey, availableStorage(), navigator.locks), snapshot: agendaReader(data) }
+}
+
+let view: AgendaView
 let requestId = 0
 const pageSize = 7
-const icon = (name) => $('icon-' + name).innerHTML
-const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
+const icon = (name: string) => $('icon-' + name).innerHTML
+const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (character) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
-})[character])
-const pill = (status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
-const asDate = (date) => date.slice(0, 10).split('-').reverse().join('/')
-const asDateTime = date => `${asDate(date)} ${date.slice(11, 16)}`
-const localSession = offline && offlineSession(data, storageKey, availableStorage(), navigator.locks)
-let state = offline ? localSession.initial : restore()
+})[character]!)
+const pill = (status: Status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
+const asDate = (date: string) => date.slice(0, 10).split('-').reverse().join('/')
+const asDateTime = (date: string) => `${asDate(date)} ${date.slice(11, 16)}`
+const localSession = offline ? createLocalSession() : null
+let state = localSession?.initial ?? restore()
 let serverOrigin = 0
 // El contador solo extrapola la hora recibida. Las acciones se resuelven en el servidor.
 const clockNow = () => offline ? Date.now() : serverOrigin + performance.now()
 const clockTime = () => simulatedTime(state.clock, clockNow())
-let appointmentGroup = 'scheduled'
+let appointmentGroup: Group = 'scheduled'
 let showingSlots = false
-const offerDialog = $('offer-dialog')
-const dayInput = $('agenda-day')
+const offerDialog = $('offer-dialog', HTMLDialogElement)
+const dayInput = $('agenda-day', HTMLInputElement)
 const simulatedDay = () => clockTime().slice(0, 10)
-let selectedDay
+let selectedDay: string
 
 function setDay(day = simulatedDay()) {
   selectedDay = day
   dayInput.value = day
-  $('previous-day').disabled = day === dayInput.min
-  $('next-day').disabled = day === dayInput.max
+  $('previous-day', HTMLButtonElement).disabled = day === dayInput.min
+  $('next-day', HTMLButtonElement).disabled = day === dayInput.max
 }
 
 setDay()
 
 function params(day = selectedDay) {
   const query = new URLSearchParams({
-    group: appointmentGroup, page: day === selectedDay ? page + 1 : 1, limit: pageSize,
+    group: appointmentGroup, page: String(day === selectedDay ? page + 1 : 1), limit: String(pageSize),
     desde: day, hasta: day,
   })
   if (workspace) query.set('workspace', workspace)
   for (const id of ['specialty', 'professional', 'box', 'patient-search']) {
-    if ($(id).value) query.set(id === 'patient-search' ? 'patient' : id, $(id).value)
+    const field = id === 'patient-search' ? $(id, HTMLInputElement) : $(id, HTMLSelectElement)
+    if (field.value) query.set(id === 'patient-search' ? 'patient' : id, field.value)
   }
   return query
 }
 
 let page = 0
 let waitingPage = 0
-let focusedAppointment
+let focusedAppointment: AgendaView['state']['agenda'][number] | undefined
 
 function availableStorage() {
   try {
@@ -100,12 +124,12 @@ function availableStorage() {
 
 function restore() {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey))
+    const saved: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null')
     if (typeof saved === 'string') workspace = saved
   } catch {
     // Sin almacenamiento la sesión permanece en memoria.
   }
-  return initialState(data)
+  return initialState({ agenda: [], lista_espera: [] })
 }
 
 function saveWorkspace() {
@@ -119,25 +143,25 @@ function saveWorkspace() {
   }
 }
 
-function announce(message) {
+function announce(message: string) {
   $('announcement').textContent = message
 }
 
-function change(message) {
+function change(message: string) {
   render()
   announce(message)
 }
 
 const archiveKey = 'cupo-clinico-archives-v2'
-function archives() {
+function archives(): Record<string, string> {
   try {
-    return JSON.parse(localStorage.getItem(archiveKey)) || {}
+    return JSON.parse(localStorage.getItem(archiveKey) ?? 'null') || {}
   } catch {
     return {}
   }
 }
 
-function rememberWorkspace(id) {
+function rememberWorkspace(id: string) {
   const saved = archives()
   if (!saved[id]) {
     saved[id] = new Date().toLocaleString('es-CL')
@@ -150,9 +174,9 @@ function feedback(message = '') {
   $('api-feedback').textContent = message
 }
 
-function receive(payload) {
+function receive(payload: AgendaView | AgendaResponse) {
   view = payload
-  if (!offline) {
+  if ('serverNow' in payload) {
     serverOrigin = payload.serverNow - performance.now()
     state = payload.state
     version = payload.version
@@ -162,38 +186,39 @@ function receive(payload) {
     focusedAppointment = payload.appointment
   }
   for (const [id, values] of Object.entries(view.filters)) {
-    if ($(id).options.length === 1) {
-      for (const value of values) $(id).add(new Option(value, value))
+    const select = $(id, HTMLSelectElement)
+    if (select.options.length === 1) {
+      for (const value of values) select.add(new Option(value, value))
     }
   }
 }
 
-async function sync() {
+async function sync(): Promise<void> {
   const id = ++requestId
   feedback()
   $('rows').replaceChildren()
   $('pages-caption').textContent = 'Cargando citas…'
-  $('next').disabled = $('prev').disabled = true
+  $('next', HTMLButtonElement).disabled = $('prev', HTMLButtonElement).disabled = true
   try {
-    const detailId = $('appointment-detail').open ? focusedAppointment.cita_id : undefined
+    const detailId = $('appointment-detail', HTMLDialogElement).open ? focusedAppointment?.cita_id : undefined
     const query = params()
     const followDay = !view || selectedDay === state.clock?.day
-    if (offline) {
+    if (localSession) {
       const result = await localSession.run()
       if (id !== requestId) return
       state = result.state
-      receive(snapshot(state)(parseQuery(query), detailId))
+      receive(localSession.snapshot(state)(parseQuery(query)!, detailId))
     } else {
       if (detailId) query.set('appointment', detailId)
       const response = await fetch('/api/agenda?' + query)
-      const payload = await response.json()
+      const payload: AgendaResult = await response.json()
       if (id !== requestId) return
       if (response.status === 404 && workspace) {
         workspace = undefined
         saveWorkspace()
         return sync()
       }
-      if (!response.ok) throw new Error(payload.message)
+      if ('message' in payload) throw new Error(payload.message)
       receive(payload)
     }
     // Al volver de una pestaña suspendida puede haber cambiado el día de la simulación.
@@ -203,37 +228,37 @@ async function sync() {
       return sync()
     }
     render()
-    if (detailId && $('appointment-detail').open) {
+    if (detailId && $('appointment-detail', HTMLDialogElement).open) {
       if (view.appointment) renderDetail()
-      else $('appointment-detail').close()
+      else $('appointment-detail', HTMLDialogElement).close()
     }
   } catch (error) {
     if (id !== requestId) return
     $('pages-caption').textContent = 'Agenda no disponible'
-    feedback(error.message || 'No se pudo cargar la agenda.')
+    feedback(error instanceof Error && error.message || 'No se pudo cargar la agenda.')
   }
 }
 
-let searchTimer
+let searchTimer: number | undefined
 function refresh() {
   clearTimeout(searchTimer)
   loading = sync()
 }
 
-async function perform(input, trigger, fresh = false) {
+async function perform(input: AgendaAction, trigger: HTMLElement, fresh = false) {
   const clockChange = ['clock', 'tick'].includes(input.action)
-  if (busy || (!clockChange && $('profile').value !== 'secretaria')) return false
+  if (busy || (!clockChange && $('profile', HTMLSelectElement).value !== 'secretaria')) return false
   busy = true
-  const controls = trigger.closest('dialog')?.querySelectorAll('button:enabled, input:enabled, select:enabled') ?? []
+  const controls = trigger.closest('dialog')?.querySelectorAll<Control>('button:enabled, input:enabled, select:enabled') ?? []
   trigger.setAttribute('aria-busy', 'true')
   controls.forEach(control => { control.disabled = true })
-  $('profile').disabled = true
+  $('profile', HTMLSelectElement).disabled = true
   feedback()
   try {
     await loading
     const day = input.action === 'clock' ? input.at.slice(0, 10) : undefined
     const query = params(day)
-    if (offline) {
+    if (localSession) {
       const result = await localSession.run(input, fresh)
       if (!result.accepted) {
         await sync()
@@ -242,7 +267,7 @@ async function perform(input, trigger, fresh = false) {
       }
       requestId++
       state = result.state
-      receive(snapshot(state)(parseQuery(query), input.id))
+      receive(localSession.snapshot(state)(parseQuery(query)!, input.id))
       return true
     }
     if (fresh) query.delete('workspace')
@@ -251,9 +276,9 @@ async function perform(input, trigger, fresh = false) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ ...input, version: fresh ? 0 : version }),
     })
-    const payload = await response.json()
+    const payload: AgendaResult = await response.json()
     if (response.status === 409 || response.status === 422) await sync()
-    if (!response.ok) throw new Error(payload.message)
+    if ('message' in payload) throw new Error(payload.message)
     const filtersChanged = !fresh && query.toString() !== params(day).toString()
     requestId++
     const newSession = workspace !== payload.workspace
@@ -262,29 +287,29 @@ async function perform(input, trigger, fresh = false) {
     if (filtersChanged) await sync()
     return true
   } catch (error) {
-    feedback(error.message || 'No se pudo guardar el cambio.')
+    feedback(error instanceof Error && error.message || 'No se pudo guardar el cambio.')
     return false
   } finally {
     trigger.removeAttribute('aria-busy')
     controls.forEach(control => { control.disabled = false })
     busy = false
-    $('profile').disabled = false
+    $('profile', HTMLSelectElement).disabled = false
     displayTime()
   }
 }
 
-function renderPagination(prefix, index, total, empty) {
+function renderPagination(prefix: string, index: number, total: number, empty: string) {
   const first = index * pageSize
   $(prefix + 'pages-caption').textContent = total ? `${first + 1}–${Math.min(first + pageSize, total)} de ${total}` : empty
-  $(prefix + 'prev').disabled = first === 0
-  $(prefix + 'next').disabled = first + pageSize >= total
+  $(prefix + 'prev', HTMLButtonElement).disabled = first === 0
+  $(prefix + 'next', HTMLButtonElement).disabled = first + pageSize >= total
 }
 
 function renderAgenda() {
   const { counts, page: current, total } = view.pagination
   page = current - 1
-  for (const button of document.querySelectorAll('[data-group]')) {
-    button.querySelector('span').textContent = counts[button.dataset.group]
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-group]')) {
+    button.querySelector('span')!.textContent = String(counts[button.dataset.group as Group])
   }
   $('rows').innerHTML = view.state.agenda.map((row) => `
     <tr><td class="whitespace-nowrap font-bold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(esc(row.fecha_hora))} · ${esc(row.duracion_min)} min</small></td>
@@ -297,7 +322,7 @@ function renderAgenda() {
   renderPagination('', page, total, '0 citas')
 }
 
-function openOffer(id) {
+function openOffer(id: string) {
   offerDialog.dataset.slotId = id
   $('offer-feedback').textContent = ''
   $('slot-outcome').hidden = true
@@ -307,12 +332,13 @@ function openOffer(id) {
 
 function renderOffers() {
   const id = offerDialog.dataset.slotId
+  if (!id) return
   const appointment = view.slots.find(row => row.cita_id === id)
   if (!appointment) {
     if (offerDialog.open) offerDialog.close()
     return
   }
-  const finalOffer = state.recoveries[id].offers.at(-1)
+  const finalOffer = state.recoveries[id].offers.at(-1)!
   const body = `<div class="callout" role="status">
       <strong>Oferta en curso · ${esc(finalOffer.paciente_id)}</strong>
       <p>Prioridad ${esc(finalOffer.priority.toLowerCase())} · Ingreso ${asDate(esc(finalOffer.entered))}</p></div>
@@ -324,13 +350,13 @@ function renderOffers() {
   displayTime()
 }
 
-function selectSlots(active) {
+function selectSlots(active: boolean) {
   showingSlots = active
   $('available-slots').hidden = !active
   $('appointments').hidden = active
   $('patient-filter').hidden = active
   $('slots-tab').setAttribute('aria-pressed', String(active))
-  for (const button of document.querySelectorAll('[data-group]')) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-group]')) {
     button.setAttribute('aria-pressed', String(!active && button.dataset.group === appointmentGroup))
   }
 }
@@ -338,10 +364,10 @@ function selectSlots(active) {
 function updateSlots() {
   const slots = view.slots
   $('slots-tab').hidden = slots.length === 0
-  $('pending-count').textContent = slots.length
+  $('pending-count').textContent = String(slots.length)
   selectSlots(showingSlots && slots.length > 0)
   $('slot-rows').innerHTML = slots.map(row => {
-    const offer = state.recoveries[row.cita_id].offers.at(-1)
+    const offer = state.recoveries[row.cita_id].offers.at(-1)!
     return `<tr>
       <td class="font-bold tabular-nums">${esc(row.fecha_hora.slice(11))}<small>${asDate(row.fecha_hora)} · ${esc(row.duracion_min)} min</small></td>
       <td><strong>${esc(row.especialidad)}</strong><small>${esc(row.cita_id)}</small></td>
@@ -354,8 +380,8 @@ function updateSlots() {
 
 $('slots-tab').addEventListener('click', () => selectSlots(true))
 $('slot-rows').addEventListener('click', event => {
-  const button = event.target.closest('[data-slot]')
-  if (button) openOffer(button.dataset.slot)
+  const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-slot]')
+  if (button && button.dataset.slot) openOffer(button.dataset.slot)
 })
 function deferOffer() {
   if (busy) return
@@ -370,24 +396,24 @@ offerDialog.addEventListener('cancel', event => {
   deferOffer()
 })
 
-let noticeTimer
-function showOutcome(message, success = false) {
+let noticeTimer: number | undefined
+function showOutcome(message: string, success = false) {
   const notice = $('slot-outcome')
   clearTimeout(noticeTimer)
   notice.textContent = message
   notice.className = 'callout mb-4 ' + (success ? 'success' : 'late')
   notice.hidden = false
-  noticeTimer = setTimeout(() => { notice.hidden = true }, 5000)
+  noticeTimer = window.setTimeout(() => { notice.hidden = true }, 5000)
 }
 
-const reportTabs = Array.from($('report-view').querySelectorAll('[role="tab"]'))
+const reportTabs = Array.from($('report-view').querySelectorAll<HTMLButtonElement>('[role="tab"]'))
 
-function selectReportTab(selected) {
+function selectReportTab(selected: HTMLButtonElement) {
   for (const tab of reportTabs) {
     const active = tab === selected
     tab.setAttribute('aria-selected', String(active))
     tab.tabIndex = active ? 0 : -1
-    $(tab.getAttribute('aria-controls')).hidden = !active
+    $(tab.getAttribute('aria-controls')!).hidden = !active
   }
   selected.focus()
 }
@@ -396,12 +422,13 @@ reportTabs.forEach((tab, index) => {
   tab.addEventListener('click', () => selectReportTab(tab))
   tab.addEventListener('keydown', event => {
     const count = reportTabs.length
-    const target = {
+    const targets: Record<string, number> = {
       ArrowRight: (index + 1) % count,
       ArrowLeft: (index + count - 1) % count,
       Home: 0,
       End: count - 1,
-    }[event.key]
+    }
+    const target = targets[event.key]
     if (target === undefined) return
     event.preventDefault()
     selectReportTab(reportTabs[target])
@@ -409,7 +436,7 @@ reportTabs.forEach((tab, index) => {
 })
 
 function renderReport() {
-  const specialty = $('reminders-specialty')
+  const specialty = $('reminders-specialty', HTMLSelectElement)
   if (specialty.options.length === 1) {
     for (const value of view.filters.specialty) specialty.add(new Option(value, value))
   }
@@ -430,7 +457,7 @@ function renderReport() {
 
 const reportPages = { reminders: 0, history: 0 }
 
-function reportPage(name, rows, empty) {
+function reportPage<T>(name: ReportName, rows: T[], empty: string) {
   const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
   const index = Math.min(reportPages[name], last)
   reportPages[name] = index
@@ -439,9 +466,9 @@ function reportPage(name, rows, empty) {
 }
 
 function renderReminders() {
-  const patient = normalizePatientCode($('reminders-search').value)
-  const specialty = $('reminders-specialty').value
-  const day = $('reminders-day').value
+  const patient = normalizePatientCode($('reminders-search', HTMLInputElement).value)
+  const specialty = $('reminders-specialty', HTMLSelectElement).value
+  const day = $('reminders-day', HTMLInputElement).value
   const filtered = view.report.reminders.filter(row =>
     (!patient || normalizePatientCode(row.paciente_id).includes(patient))
     && (!specialty || row.especialidad === specialty)
@@ -452,13 +479,13 @@ function renderReminders() {
     || `<tr><td colspan="4" class="empty">${empty}</td></tr>`
 }
 
-const normalizeSearch = value => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
+const normalizeSearch = (value: string) => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
 
 function renderHistory() {
-  const query = normalizeSearch($('history-search').value)
-  const day = $('history-day').value
-  const reply = $('history-reply').value
-  const offers = Object.entries(state.recoveries).flatMap(([id, row]) => row.offers.map(offer => [id, offer]))
+  const query = normalizeSearch($('history-search', HTMLInputElement).value)
+  const day = $('history-day', HTMLInputElement).value
+  const reply = $('history-reply', HTMLSelectElement).value
+  const offers = Object.entries(state.recoveries).flatMap(([id, row]) => row.offers.map(offer => [id, offer] as const))
     .filter(([, offer]) => offer.at.startsWith(day) && (!reply || offer.reply === reply))
     .filter(([id, offer]) => !query || [id, offer.paciente_id, replies[offer.reply]].some(value => normalizeSearch(value).includes(query)))
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
@@ -470,16 +497,17 @@ function renderHistory() {
     || `<tr><td colspan="5" class="empty">${empty}</td></tr>`
 }
 
-for (const [reply, label] of Object.entries(replies)) $('history-reply').add(new Option(label, reply))
+for (const [reply, label] of Object.entries(replies)) $('history-reply', HTMLSelectElement).add(new Option(label, reply))
 
-function clearFilters(name) {
-  for (const field of $(name + '-filters').querySelectorAll('input, select')) field.value = ''
+function clearFilters(name: FilterName) {
+  for (const field of $(name + '-filters').querySelectorAll<HTMLInputElement | HTMLSelectElement>('input, select')) field.value = ''
   if (name === 'agenda') page = 0
   else if (name === 'waiting') waitingPage = 0
   else reportPages[name] = 0
 }
 
-for (const [name, draw] of Object.entries({ reminders: renderReminders, history: renderHistory })) {
+for (const name of ['reminders', 'history'] as const) {
+  const draw = name === 'reminders' ? renderReminders : renderHistory
   $(name + '-prev').addEventListener('click', () => { reportPages[name]--; draw() })
   $(name + '-next').addEventListener('click', () => { reportPages[name]++; draw() })
   $(name + '-filters').addEventListener('input', () => {
@@ -494,7 +522,7 @@ for (const [name, draw] of Object.entries({ reminders: renderReminders, history:
 
 function render() {
   if (!view) return
-  $('simulation-clock').disabled = false
+  $('simulation-clock', HTMLButtonElement).disabled = false
   displayTime()
   renderAgenda()
   updateSlots()
@@ -505,8 +533,8 @@ function render() {
 
 function renderWaiting() {
   if (!view) return
-  const center = $('center').value
-  const patient = normalizePatientCode($('waiting-search').value)
+  const center = $('center', HTMLSelectElement).value
+  const patient = normalizePatientCode($('waiting-search', HTMLInputElement).value)
   const rows = state.waiting.filter(row =>
     (!center || row.centro_id === center) &&
     (!patient || normalizePatientCode(row.paciente_id).includes(patient))
@@ -527,14 +555,14 @@ function renderWaiting() {
       || '<tr><td colspan="5" class="empty">No hay pacientes en espera que coincidan con los filtros.</td></tr>'
 }
 
-function selectView(view) {
+function selectView(view: ViewName) {
   $('slot-outcome').hidden = true
   const info = {
     agenda: ['Agenda', 'Agenda médica', 'Gestiona citas y recupera cupos para pacientes en lista de espera.'],
     waiting: ['Lista de espera', 'Lista de espera', 'Pacientes ordenados por prioridad clínica y, a igual prioridad, por fecha de ingreso.'],
     report: ['Panel de jefatura', 'Panel de jefatura', 'Revisa la recuperación de cupos, los recordatorios y el historial de ofertas.'],
   }
-  document.querySelectorAll('[data-view]').forEach((button) => {
+  document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => {
     if (button.dataset.view === view) button.setAttribute('aria-current', 'page')
     else button.removeAttribute('aria-current')
     $(`${button.dataset.view}-view`).hidden = button.dataset.view !== view
@@ -552,8 +580,8 @@ function displayTime() {
     element.textContent = asDate(time) + ' ' + time.slice(11)
   }
   if (busy) return
-  const buttons = $('detail').querySelectorAll('[data-status]')
-  if (!buttons.length) return
+  const buttons = $('detail').querySelectorAll<HTMLButtonElement>('[data-status]')
+  if (!buttons.length || !focusedAppointment) return
   const minimum = earliestAction(state, focusedAppointment)
   const absenceStart = manualAbsenceStart(focusedAppointment)
   const closeAt = automaticCloseTime(focusedAppointment)
@@ -561,14 +589,15 @@ function displayTime() {
     const status = button.dataset.status
     button.disabled = time < minimum || (status === 'no_asistio' && time < absenceStart)
       || (closeAt !== null && time >= closeAt)
-    const label = $('btn-' + status).content.querySelector('.btn-label').textContent
+    const label = buttonTemplate(status!).querySelector('.btn-label')!.textContent
     const limit = status === 'no_asistio' ? absenceStart : minimum
-    button.querySelector('.btn-label').textContent = time < limit ? `${label} desde ${asDateTime(limit)}` : label
+    button.querySelector('.btn-label')!.textContent = time < limit ? `${label} desde ${asDateTime(limit)}` : label
   }
 }
 
 function renderDetail(feedback = '') {
   const row = focusedAppointment
+  if (!row) return
   const date = row.fecha_hora
   const statuses = routes[row.estado] || []
   const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
@@ -580,24 +609,24 @@ function renderDetail(feedback = '') {
   displayTime()
 }
 
-$('appointment-detail').addEventListener('cancel', event => {
+$('appointment-detail', HTMLDialogElement).addEventListener('cancel', event => {
   if (busy) event.preventDefault()
 })
 
-document.querySelectorAll('[data-view]').forEach((button) => button.addEventListener('click', () => selectView(button.dataset.view)))
-$('patient-search').addEventListener('input', () => {
+document.querySelectorAll<HTMLButtonElement>('[data-view]').forEach((button) => button.addEventListener('click', () => selectView(button.dataset.view as ViewName)))
+$('patient-search', HTMLInputElement).addEventListener('input', () => {
   page = 0
   clearTimeout(searchTimer)
-  searchTimer = setTimeout(refresh, 200)
+  searchTimer = window.setTimeout(refresh, 200)
 })
-document.querySelectorAll('[data-group]').forEach((button) => button.addEventListener('click', () => {
-  appointmentGroup = button.dataset.group
+document.querySelectorAll<HTMLButtonElement>('[data-group]').forEach((button) => button.addEventListener('click', () => {
+  appointmentGroup = button.dataset.group as Group
   selectSlots(false)
   page = 0
   refresh()
 }))
 
-function showDay(day) {
+function showDay(day: string) {
   setDay(day)
   page = 0
   refresh()
@@ -613,11 +642,11 @@ function changeDay() {
 
 dayInput.addEventListener('change', changeDay)
 dayInput.addEventListener('blur', changeDay)
-$('previous-day').addEventListener('click', () => {
+$('previous-day', HTMLButtonElement).addEventListener('click', () => {
   dayInput.stepDown()
   changeDay()
 })
-$('next-day').addEventListener('click', () => {
+$('next-day', HTMLButtonElement).addEventListener('click', () => {
   dayInput.stepUp()
   changeDay()
 })
@@ -631,30 +660,30 @@ $('waiting-clear').addEventListener('click', () => {
   clearFilters('waiting')
   renderWaiting()
 })
-$('next').addEventListener('click', () => { page++; refresh() })
-$('prev').addEventListener('click', () => { page--; refresh() })
+$('next', HTMLButtonElement).addEventListener('click', () => { page++; refresh() })
+$('prev', HTMLButtonElement).addEventListener('click', () => { page--; refresh() })
 $('waiting-next').addEventListener('click', () => { waitingPage++; renderWaiting() })
 $('waiting-prev').addEventListener('click', () => { waitingPage--; renderWaiting() })
 function filterWaiting() {
   waitingPage = 0
   renderWaiting()
 }
-$('center').addEventListener('change', filterWaiting)
-$('waiting-search').addEventListener('input', filterWaiting)
+$('center', HTMLSelectElement).addEventListener('change', filterWaiting)
+$('waiting-search', HTMLInputElement).addEventListener('input', filterWaiting)
 function selectProfile() {
-  const isManager = $('profile').value === 'jefa'
+  const isManager = $('profile', HTMLSelectElement).value === 'jefa'
   $('area').textContent = isManager ? 'Jefatura' : 'Admisión'
-  for (const button of document.querySelectorAll('[data-view]')) {
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-view]')) {
     button.hidden = (button.dataset.view === 'report') !== isManager
   }
   selectView(isManager ? 'report' : 'agenda')
 }
 
-$('profile').addEventListener('change', selectProfile)
+$('profile', HTMLSelectElement).addEventListener('change', selectProfile)
 $('reset-demo').addEventListener('click', async () => {
   if (busy) return
-  const confirmButton = $('btn-session').content.firstElementChild
-  const cancelButton = $('btn-cancel').content.firstElementChild
+  const confirmButton = buttonTemplate('session')
+  const cancelButton = buttonTemplate('cancel')
   const { isConfirmed } = await Swal.fire({
     title: '¿Reiniciar la demo?',
     text: 'Se restaurará la agenda original y el reloj comenzará a correr el 16 de diciembre a las 12:00. Se limpiarán los filtros y el historial visible de ofertas.',
@@ -682,29 +711,31 @@ $('reset-demo').addEventListener('click', async () => {
 function resetNavigation() {
   appointmentGroup = 'scheduled'
   setDay()
-  for (const name of ['agenda', 'waiting', 'history', 'reminders']) clearFilters(name)
+  for (const name of ['agenda', 'waiting', 'history', 'reminders'] as const) clearFilters(name)
   selectProfile()
 }
 $('rows').addEventListener('click', (event) => {
-  const button = event.target.closest('[data-appointment]')
+  const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-appointment]')
   if (!button) return
   focusedAppointment = view.state.agenda.find(row => row.cita_id === button.dataset.appointment)
   renderDetail()
-  $('appointment-detail').showModal()
+  $('appointment-detail', HTMLDialogElement).showModal()
 })
 $('detail').addEventListener('click', async (event) => {
-  const trigger = event.target.closest('[data-status]')
-  const status = trigger?.dataset.status
+  const trigger = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-status]')
+  if (!trigger) return
+  const status = trigger.dataset.status as NextStatus | undefined
   if (!status || busy) return
   const row = focusedAppointment
+  if (!row) return
   const changed = await perform({ action: 'transition', id: row.cita_id, status }, trigger)
   if (!changed) {
-    $('detail').querySelector('.feedback').textContent = $('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.'
+    $('detail').querySelector('.feedback')!.textContent = $('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.'
     return
   }
   change('Cita actualizada.')
   if (status === 'cancelada') {
-    $('appointment-detail').close()
+    $('appointment-detail', HTMLDialogElement).close()
     const recovery = state.recoveries[row.cita_id]
     if (recovery.status !== 'open') {
       showOutcome(recovery.status === 'late'
@@ -718,10 +749,12 @@ $('detail').addEventListener('click', async (event) => {
   renderDetail('Cita actualizada.')
 })
 $('offers').addEventListener('click', async (event) => {
-  const trigger = event.target.closest('[data-reply]')
-  const reply = trigger?.dataset.reply
+  const trigger = event.target instanceof Element && event.target.closest<HTMLButtonElement>('[data-reply]')
+  if (!trigger) return
+  const reply = trigger.dataset.reply as Reply | undefined
   if (!reply || busy) return
   const id = offerDialog.dataset.slotId
+  if (!id) return
   $('offer-feedback').textContent = ''
   const changed = await perform({ action: 'respond', id, reply }, trigger)
   if (!changed) {
@@ -732,16 +765,16 @@ $('offers').addEventListener('click', async (event) => {
   change(`${latest.label}. ${latest.detail}`)
   const recovery = state.recoveries[id]
   if (recovery.status === 'assigned') {
-    showOutcome(`Cupo recuperado. Cita confirmada para ${recovery.offers.at(-1).paciente_id}.`, true)
+    showOutcome(`Cupo recuperado. Cita confirmada para ${recovery.offers.at(-1)!.paciente_id}.`, true)
   } else if (recovery.status === 'exhausted') {
     showOutcome(`Cupo sin reasignar. ${latest.detail}`)
   }
   if (offerDialog.open) $('offers-title').focus()
   else if (view.slots.length) $('slots-tab').focus({ preventScroll: true })
-  else $('patient-search').focus({ preventScroll: true })
+  else $('patient-search', HTMLInputElement).focus({ preventScroll: true })
 })
-const clockDialog = $('clock-dialog')
-const clockValue = () => $('clock-day').value + ' ' + $('clock-time').value
+const clockDialog = $('clock-dialog', HTMLDialogElement)
+const clockValue = () => $('clock-day', HTMLSelectElement).value + ' ' + $('clock-time', HTMLInputElement).value
 
 function updateClockForm() {
   const at = clockValue()
@@ -749,23 +782,23 @@ function updateClockForm() {
   const hasSession = state.clock || state.events.length
   const rewind = Boolean(hasSession && at < current) || state.events.some(item => item.at.slice(0, 16) > at)
   $('clock-rewind').hidden = !rewind
-  $('clock-confirm').required = rewind
+  $('clock-confirm', HTMLInputElement).required = rewind
   $('clock-forward').hidden = !rewind && (!view.nextCloseAt || at < view.nextCloseAt)
   return rewind
 }
 
-$('simulation-clock').addEventListener('click', () => {
+$('simulation-clock', HTMLButtonElement).addEventListener('click', () => {
   if (busy) return
   const at = currentMinute()
-  $('clock-day').value = at.slice(0, 10)
-  $('clock-time').value = at.slice(11)
-  $('clock-confirm').checked = false
+  $('clock-day', HTMLSelectElement).value = at.slice(0, 10)
+  $('clock-time', HTMLInputElement).value = at.slice(11)
+  $('clock-confirm', HTMLInputElement).checked = false
   $('clock-feedback').textContent = ''
   updateClockForm()
   clockDialog.showModal()
 })
 $('clock-form').addEventListener('input', event => {
-  if (event.target !== $('clock-confirm')) $('clock-confirm').checked = false
+  if (event.target !== $('clock-confirm', HTMLInputElement)) $('clock-confirm', HTMLInputElement).checked = false
   updateClockForm()
 })
 $('clock-cancel').addEventListener('click', () => clockDialog.close())
@@ -776,7 +809,7 @@ $('clock-form').addEventListener('submit', async event => {
   event.preventDefault()
   if (busy) return
   const fresh = updateClockForm()
-  if (fresh && !$('clock-confirm').reportValidity()) return
+  if (fresh && !$('clock-confirm', HTMLInputElement).reportValidity()) return
   const changed = await perform({ action: 'clock', at: clockValue() }, $('clock-apply'), fresh)
   if (!changed) {
     $('clock-feedback').textContent = $('api-feedback').textContent || 'No se pudo ajustar el reloj.'
@@ -798,16 +831,16 @@ async function tick() {
   if (busy || !view || Date.now() < retryAfter) return
   const at = currentMinute()
   const closing = view.nextCloseAt && view.nextCloseAt <= at
-  if (!closing && at.startsWith(state.clock.day) && !view.slots.some(row => row.fecha_hora <= at)) return
+  if (!closing && at.startsWith(state.clock.day ?? state.clock.at.slice(0, 10)) && !view.slots.some(row => row.fecha_hora <= at)) return
   const expiringOffer = offerDialog.open && view.slots.some(row => row.cita_id === offerDialog.dataset.slotId && row.fecha_hora <= at)
   const followDay = selectedDay === state.clock.day && !at.startsWith(selectedDay)
-  const detailOpen = $('appointment-detail').open
-  const id = detailOpen ? focusedAppointment.cita_id : undefined
-  if (await perform({ action: 'tick', id }, $('simulation-clock'))) {
+  const detailOpen = $('appointment-detail', HTMLDialogElement).open
+  const id = detailOpen ? focusedAppointment?.cita_id : undefined
+  if (await perform({ action: 'tick', id }, $('simulation-clock', HTMLButtonElement))) {
     change('Agenda actualizada según la hora simulada.')
     if (followDay && selectedDay !== simulatedDay()) showDay(simulatedDay())
     if (expiringOffer) showOutcome('La oferta venció al comenzar la cita.')
-    if (detailOpen && $('appointment-detail').open) renderDetail()
+    if (detailOpen && $('appointment-detail', HTMLDialogElement).open) renderDetail()
   } else retryAfter = Date.now() + 10_000
 }
 

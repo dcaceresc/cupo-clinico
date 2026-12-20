@@ -12,10 +12,13 @@ Usa Node.js 26.x y pnpm 12.29.0.
 
 ```sh
 pnpm install --frozen-lockfile
+pnpm check
 pnpm run dev
 pnpm test
 pnpm run build
 ```
+
+El proyecto usa TypeScript estricto. `pnpm check` ejecuta `astro check` y `tsc --noEmit` para revisar los componentes, la interfaz, la API, los scripts y las pruebas. Node.js 26 ejecuta los archivos `.ts` directamente.
 
 Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de iniciar la vista previa en el mismo puerto. `pnpm run preview` sirve el compilado y la API local. Por defecto, la API guarda una copia por sesión en `.cupo-data/`. El servidor local admite una sola instancia de escritura sobre ese directorio.
 
@@ -67,7 +70,7 @@ La misma persona puede recibir ofertas para horas distintas que no se crucen. Re
 
 ## Defensa técnica con 5.000 personas
 
-Ejecuta `node scripts/benchmark-waiting.mjs`. El programa genera 5.000 candidatos del mismo centro y especialidad, conserva las 153 citas y comprueba el orden completo con una clave independiente en 31 ejecuciones. En una medición local con Node 26.15.1 la mediana fue **1,70 ms**. Se mide solo el filtrado y ordenamiento en memoria. El tiempo depende del equipo y excluye Redis, la red, la verificación del resultado y la interfaz.
+Ejecuta `node scripts/benchmark-waiting.ts`. El programa genera 5.000 candidatos del mismo centro y especialidad, conserva las 153 citas y comprueba el orden completo con una clave independiente en 31 ejecuciones. En una medición local con Node 26.15.1 la mediana fue **1,70 ms**. Se mide solo el filtrado y ordenamiento en memoria. El tiempo depende del equipo y excluye Redis, la red, la verificación del resultado y la interfaz.
 
 La prioridad clínica y el desempate se mantienen. Para cada cupo se construye un conjunto de pacientes ya contactados u ocupados, se recorre la lista una vez y se ordenan los elegibles. Con A citas, F ofertas previas, N personas y K elegibles, el coste esperado es `O(A + F + N + K log K)` y el espacio adicional es `O(A + F + K)`.
 
@@ -75,7 +78,7 @@ El almacenamiento actual lee la sesión completa. Para crecer, indexaría las so
 
 ## Stack y decisiones
 
-- Astro, Tailwind CSS 4 y JavaScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
+- Astro, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
 - La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada sin reloj activo mientras su contenido siga igual. La interfaz solicita siete citas por página. La lista de espera se pagina en el navegador en grupos de siete pacientes después de filtrar por centro y código de paciente y ordenar por prioridad y antigüedad. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. El almacenamiento de la demo todavía lee el JSON completo de cada sesión guardada. Para producción convendría consultar por centro y fecha con un índice de base de datos.
 - Las transiciones siguen el flujo del enunciado. La demo permite marcar una inasistencia desde el minuto siguiente al inicio hasta antes del término y guarda el minuto del registro manual. Solo se puede confirmar una cita antes de que termine. Una cancelación puede generar una oferta desde los 60 minutos de anticipación.
 - Las ofertas se ordenan por prioridad e ingreso. Si hay empate exacto, se usa el identificador. Las citas de reemplazo conservan profesional, box, código de especialidad, código de consulta y horario. La aceptación valida de nuevo disponibilidad del paciente y el box, incluidos tramos que se superponen.
@@ -91,7 +94,7 @@ La cabecera muestra solo el logotipo de UC CHRISTUS. En modo claro usa azul y mo
 
 ## Botones y acciones
 
-Los componentes `Button`, `IconButton` y `Tooltip` viven en `src/components/ui/`. El catálogo `src/lib/button-config.mjs` define el texto, el nombre del icono MDI y la variante de cada acción. Los estilos de ambos temas se mantienen en `src/styles/buttons.css`. La agenda reutiliza plantillas compiladas por Astro al redibujar citas y ofertas.
+Los componentes `Button`, `IconButton` y `Tooltip` viven en `src/components/ui/`. El catálogo `src/lib/button-config.ts` define el texto, el nombre del icono MDI y la variante de cada acción. Los estilos de ambos temas se mantienen en `src/styles/buttons.css`. La agenda reutiliza plantillas compiladas por Astro al redibujar citas y ofertas.
 
 La paleta sigue las muestras visuales del sistema de diseño UC CHRISTUS compartidas para la demo. Cuando una etiqueta hexadecimal difiere de la muestra, se usa el color observado. Los botones azules y morados cambian a texto oscuro al pasar el cursor. El tema oscuro y los textos de alerta con mayor contraste son adaptaciones de esta demo.
 
@@ -121,7 +124,7 @@ Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. 
 
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.js` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión.
+Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.ts` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión.
 
 ## Fuera de alcance y validación
 
@@ -129,6 +132,6 @@ El alcance se limita a datos ficticios y a elegir entre dos perfiles. Login real
 
 Codex ayudó a implementar la interfaz, API, reglas y pruebas. Para validar los resultados se contrastaron los CSV y el JSON de aceptación con los datos de la demo. Se reprodujeron conflictos de horarios, ofertas simultáneas y cambios fuera de secuencia. Las pruebas cubren además la concurrencia, la persistencia y los límites de tiempo.
 
-- Ejecuta `node --test --test-isolation=none test/*.test.mjs` para ver los 26 casos individuales. En la revisión local pasaron los 26.
+- Ejecuta `node --test --test-isolation=none test/*.test.ts` para ver el resultado de cada caso individual.
 - En Chromium se verificaron la vista previa con API local y la demo sin conexión en ancho móvil. El recorrido incluyó los tres días, filtros, la marca de riesgo, llegada anticipada, rechazo de atención prematura, atención al inicio y reinicio.
 - En el despliegue de `main` se verificaron lecturas y escrituras en Upstash Redis y la recuperación de una sesión anterior. Redis está conectado solo a Production. Los cambios de esta rama se probaron con almacenamiento local.

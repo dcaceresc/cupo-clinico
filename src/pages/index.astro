@@ -8,7 +8,7 @@ import PatientSearch from '../components/ui/PatientSearch.astro'
 import Pagination from '../components/ui/Pagination.astro'
 import IconButton from '../components/ui/IconButton.astro'
 import demo from '../data/demo.json'
-import { reference, routes } from '../lib/agenda.mjs'
+import { reference, routes } from '../lib/agenda.ts'
 import Icon from '../components/ui/Icon.astro'
 const days = [...new Set(demo.agenda.map(row => row.fecha_hora.slice(0, 10)))].sort()
 const statuses = [...new Set(Object.values(routes).flat())]
@@ -208,7 +208,7 @@ const statuses = [...new Set(Object.values(routes).flat())]
     </dialog>
     <div id="announcement" role="status" class="sr-only"></div>
     <script>
-      import '../lib/dashboard.mjs'
+      import '../lib/dashboard.ts'
     </script>
   </body>
 </html>

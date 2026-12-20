@@ -1,5 +1,6 @@
 ---
 import paths from '../../lib/mdi-paths.json'
+interface Props { name: keyof typeof paths, class?: string }
 const { name, class: extra } = Astro.props
 const path = paths[name]
 if (!path) throw new Error(`Unknown MDI icon: ${name}`)

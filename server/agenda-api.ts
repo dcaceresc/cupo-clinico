@@ -1,20 +1,23 @@
+import type { AgendaResult } from '../src/lib/agenda-query.ts'
+import type { AgendaStore } from './store.ts'
+import type { AgendaRequest, AgendaState } from '../src/lib/agenda-types.ts'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import data from '../src/data/demo.json' with { type: 'json' }
-import { initialState, knownAction, processAgenda } from '../src/lib/agenda.mjs'
-import { agendaReader, parseQuery } from '../src/lib/agenda-query.mjs'
-import { fileStore, redisStore } from './store.mjs'
+import { initialState, knownAction, processAgenda } from '../src/lib/agenda.ts'
+import { agendaReader, parseQuery } from '../src/lib/agenda-query.ts'
+import { fileStore, redisStore } from './store.ts'
 
 const headers = { 'Cache-Control': 'no-store' }
-const reply = (body, status = 200) => Response.json(body, { status, headers })
+const reply = (body: AgendaResult, status = 200) => Response.json(body, { status, headers })
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const snapshot = agendaReader(data)
 const initial = snapshot(initialState(data))
 
-export function agendaAPI(store, now = Date.now) {
+export function agendaAPI(store: AgendaStore | null, now = Date.now) {
   // Reutilizar la sesión solo si su contenido serializado coincide, incluso con escrituras concurrentes.
-  let cached
-  return async function handle(request) {
+  let cached: { raw: string | null, version: number, read: ReturnType<typeof snapshot> } | undefined
+  return async function handle(request: Request) {
     const params = new URL(request.url).searchParams
     const key = params.get('workspace')
     const query = parseQuery(params)
@@ -29,7 +32,7 @@ export function agendaAPI(store, now = Date.now) {
     }
 
     try {
-      let input
+      let input: AgendaRequest | undefined
       if (request.method === 'POST') {
         if (!(request.headers.get('content-type') || '').startsWith('application/json')) {
           return reply({ message: 'Usa application/json.' }, 415)
@@ -52,11 +55,11 @@ export function agendaAPI(store, now = Date.now) {
         const before = key ? await store.read(key) : null
         if (key && !before) return reply({ message: 'Sesión de demostración inexistente.' }, 404)
         const instant = now()
-        if (!input && cached?.raw === before) {
+        if (!input && key && cached?.raw === before) {
           return reply({ workspace: key, version: cached.version, ...cached.read(query, detailId), serverNow: instant })
         }
 
-        const record = before ? JSON.parse(before) : { state: initialState(data), version: 0 }
+        const record: { state: AgendaState, version: number } = before ? JSON.parse(before) : { state: initialState(data), version: 0 }
         if (input && input.version !== record.version) return conflict()
         const { changed, accepted } = processAgenda(record.state, input, instant)
         const workspace = key ?? randomUUID()

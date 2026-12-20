@@ -1,5 +1,6 @@
 ---
 import IconButton from './IconButton.astro'
+interface Props { prefix?: string, label: string }
 const { prefix = '', label } = Astro.props
 ---
 <div class="pagination flex items-center justify-between border-t border-line px-5 py-3 text-sm text-muted" role="group" aria-label={label}>

@@ -1,8 +1,9 @@
+import type { Appointment, AgendaState } from '../src/lib/agenda-types.ts'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import data from '../src/data/demo.json' with { type: 'json' }
-import { agendaReader, parseQuery } from '../src/lib/agenda-query.mjs'
-import { advanceClock, cancel, configureClock, initialState, simulatedTime, transition } from '../src/lib/agenda.mjs'
+import { agendaReader, parseQuery } from '../src/lib/agenda-query.ts'
+import { advanceClock, cancel, configureClock, initialState, simulatedTime, transition } from '../src/lib/agenda.ts'
 
 test('R1: start at zero seconds, resume after suspension and stop on the last day', () => {
   const state = initialState(data)
@@ -11,7 +12,7 @@ test('R1: start at zero seconds, resume after suspension and stop on the last da
     assert.equal(configureClock(state, at, 0), false)
   }
   assert.ok(configureClock(state, '2026-12-16 07:59', 500))
-  const { clock } = JSON.parse(JSON.stringify(state))
+  const { clock }: AgendaState = JSON.parse(JSON.stringify(state))
   assert.equal(simulatedTime(clock, 500), '2026-12-16 07:59:00')
   assert.equal(simulatedTime(clock, 60_499), '2026-12-16 07:59:59')
   assert.equal(simulatedTime(clock, 60_500), '2026-12-16 08:00:00')
@@ -24,8 +25,9 @@ test('R1: start at zero seconds, resume after suspension and stop on the last da
 test('R1/R2: close elapsed appointments exactly once without releasing slots or changing arrivals', () => {
   const state = initialState(data)
   const scheduled = state.agenda.find(row => row.cita_id === 'CIT-0049')
-  const confirmed = { ...scheduled, cita_id: 'confirmed', estado: 'confirmada' }
-  const arrived = { ...scheduled, cita_id: 'arrived', estado: 'llego' }
+  assert.ok(scheduled)
+  const confirmed: Appointment = { ...scheduled, cita_id: 'confirmed', estado: 'confirmada' }
+  const arrived: Appointment = { ...scheduled, cita_id: 'arrived', estado: 'llego' }
   const tomorrow = { ...scheduled, cita_id: 'tomorrow', fecha_hora: '2026-12-17 09:00' }
   state.agenda = [scheduled, confirmed, arrived, tomorrow]
   assert.ok(configureClock(state, '2026-12-16 14:29', 0))
@@ -35,7 +37,7 @@ test('R1/R2: close elapsed appointments exactly once without releasing slots or 
   assert.ok(advanceClock(state, 90_000))
   assert.deepEqual(state.agenda.map(row => row.estado), ['cancelada', 'no_asistio', 'llego', 'agendada'])
   assert.equal(state.events.length, 2)
-  assert.equal(state.events.find(item => item.appointment === 'confirmed').at, '2026-12-16 14:30')
+  assert.equal(state.events.find(item => item.appointment === 'confirmed')?.at, '2026-12-16 14:30')
   assert.deepEqual(state.recoveries, {})
 })
 
@@ -69,21 +71,21 @@ test('R1/R2: allow care at the start and manual no-shows through the last minute
 
 test('R1/R2: schedule closures outside the visible day and preserve manual no-shows', () => {
   const state = initialState(data)
-  const query = parseQuery(new URLSearchParams('desde=2026-12-18&limit=1'))
+  const query = parseQuery(new URLSearchParams('desde=2026-12-18&limit=1'))!
   const snapshot = agendaReader(data)
   assert.ok(configureClock(state, '2026-12-16 14:29', 0))
   assert.equal(snapshot(state)(query).nextCloseAt, '2026-12-16 14:30')
   assert.ok(transition(state, 'CIT-0049', 'no_asistio', '2026-12-16 14:29'))
   assert.ok(advanceClock(state, 60_000))
   assert.equal(state.events.length, 1)
-  assert.equal(state.agenda.find(row => row.cita_id === 'CIT-0049').estado, 'no_asistio')
+  assert.equal(state.agenda.find(row => row.cita_id === 'CIT-0049')?.estado, 'no_asistio')
   assert.equal(snapshot(state)(query).nextCloseAt, '2026-12-16 15:00')
 })
 
 test('R1/R2: move all three afternoon appointments to history at 16:00 on December 16', () => {
   const state = initialState(data)
   assert.ok(configureClock(state, '2026-12-16 16:00', 0))
-  const view = agendaReader(data)(state)(parseQuery(new URLSearchParams('group=history&desde=2026-12-16&hasta=2026-12-16')))
+  const view = agendaReader(data)(state)(parseQuery(new URLSearchParams('group=history&desde=2026-12-16&hasta=2026-12-16'))!)
   assert.equal(view.pagination.counts.scheduled, 0)
   assert.equal(view.pagination.counts.confirmed, 0)
   for (const [id, status, at] of [
@@ -91,15 +93,15 @@ test('R1/R2: move all three afternoon appointments to history at 16:00 on Decemb
     ['CIT-0050', 'no_asistio', '15:00'],
     ['CIT-0051', 'no_asistio', '15:30'],
   ]) {
-    assert.equal(view.state.agenda.find(row => row.cita_id === id).estado, status)
-    assert.equal(state.events.find(item => item.appointment === id).at, '2026-12-16 ' + at)
+    assert.equal(view.state.agenda.find(row => row.cita_id === id)?.estado, status)
+    assert.equal(state.events.find(item => item.appointment === id)?.at, '2026-12-16 ' + at)
   }
   assert.deepEqual(state.recoveries, {})
 })
 
 test('R1/R2: open manual registration at 09:31 and close outstanding appointments at 10:00', () => {
   const state = initialState(data)
-  const status = id => state.agenda.find(row => row.cita_id === id).estado
+  const status = (id: string) => state.agenda.find(row => row.cita_id === id)?.estado
   assert.ok(configureClock(state, '2026-12-17 09:30', 0))
   assert.equal(transition(state, 'CIT-0060', 'no_asistio', '2026-12-17 09:30'), false)
   assert.ok(transition(state, 'CIT-0060', 'no_asistio', '2026-12-17 09:31'))
