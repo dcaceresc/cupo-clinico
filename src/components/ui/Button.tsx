@@ -2,6 +2,9 @@ import type { ComponentProps, ReactNode } from 'react'
 import { buttons } from '../../lib/button-config.ts'
 import { Icon } from './Icon.tsx'
 
+// Firefox puede restaurar disabled antes de la hidratación. React no tipa esta extensión para botones.
+export const preventButtonRestore = { autoComplete: 'off' } as const
+
 type Props = ComponentProps<'button'> & {
   action: keyof typeof buttons
   label?: string
@@ -26,6 +29,7 @@ export function Button({
   const classes = ['btn', 'btn-' + config.variant, 'btn-' + size, iconOnly && 'btn-icon', className]
   return (
     <button
+      {...preventButtonRestore}
       type={type}
       className={classes.filter(Boolean).join(' ')}
       aria-label={iconOnly ? caption : undefined}

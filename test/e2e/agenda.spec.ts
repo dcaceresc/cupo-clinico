@@ -120,7 +120,7 @@ test('CA1: load only visible resources and reuse cached pages without polling', 
     expect(paths.sort()).toEqual(expected.sort())
     paths = []
   }
-  await page.goto('/')
+  const initial = await page.goto('/')
   const rows = page.locator('#rows:not([inert]) [data-appointment]')
   await expect(rows).toHaveCount(1)
   for (const field of ['specialty', 'professional', 'box']) {
@@ -129,6 +129,13 @@ test('CA1: load only visible resources and reuse cached pages without polling', 
   checkPaths('appointments', 'catalogs/boxes', 'catalogs/professionals', 'catalogs/specialties', 'clock', 'session')
   page.off('response', capture)
   expect(opening).toHaveLength(6)
+  // Firefox puede restaurar el estado de los botones antes de que React hidrate la agenda.
+  const html = (await initial!.text()).toLowerCase()
+  for (const id of ['previous-day', 'prev', 'next', 'simulation-clock']) {
+    const tag = html.match(new RegExp(`<button[^>]*id="${id}"[^>]*>`))?.[0] ?? ''
+    expect(tag).toContain('autocomplete="off"')
+    expect(tag).toContain('disabled')
+  }
   expect(opening.every(response => !response.headers()['server-timing'])).toBe(true)
   const bodies = await Promise.all(opening.map(response => response.body()))
   const bytes = bodies.reduce((sum, body) => sum + body.length, 0)

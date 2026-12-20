@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import logo from '../../assets/uc-christus.svg?raw'
 import { Clock } from '../simulation/Clock.tsx'
-import { Button, IconButton } from '../ui/Button.tsx'
+import { Button, IconButton, preventButtonRestore } from '../ui/Button.tsx'
 import { Icon } from '../ui/Icon.tsx'
 
 interface Props {
@@ -36,6 +36,7 @@ export function AppHeader({ time, ready, busy, manager, onProfile, onClock, onRe
         <div className="profile-controls">
           <button
             id="simulation-clock"
+            {...preventButtonRestore}
             className="btn btn-secondary-outline tabular-nums"
             aria-haspopup="dialog"
             title="Configurar simulación"
