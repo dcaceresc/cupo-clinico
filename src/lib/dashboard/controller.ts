@@ -1,5 +1,5 @@
 import { QueryClient, queryOptions } from '@tanstack/react-query'
-import type { AgendaClient, Change, Name, Outcome, Params, Resources } from './agenda-client.ts'
+import type { AgendaClient, AgendaRow, Change, Name, Outcome, Params, Resources } from './agenda-client.ts'
 import { ApiError } from './agenda-client.ts'
 import { needsClockRefresh, reference, simulatedTime } from '../simulation-time.ts'
 import { publishChange, restoreWorkspace, saveWorkspace } from './workspace.ts'
@@ -14,7 +14,7 @@ const freshness: Record<Name, number> = {
   slots: 30_000,
   metrics: 30_000,
   reminders: 30_000,
-  appointment: 0,
+  appointment: 5_000,
   events: minute,
   offers: minute,
   specialties: 24 * hour,
@@ -93,13 +93,17 @@ export function createDashboard() {
     listeners.forEach(listener => listener())
   }
 
-  async function invalidate(names: Name[], id?: string) {
-    const filters = {
+  function affectedQueries(workspace: string | null, names: Name[], id?: string) {
+    return {
       predicate: ({ queryKey: [key, name, params] }: { queryKey: readonly unknown[] }) =>
-        key === snapshot.workspace &&
+        key === workspace &&
         names.includes(name as Name) &&
         (!id || (name !== 'appointment' && name !== 'events') || (params as Params).id === id),
     }
+  }
+
+  async function invalidate(names: Name[], id?: string) {
+    const filters = affectedQueries(snapshot.workspace, names, id)
     // También puede estar en vuelo la primera lectura de una página, todavía sin datos en caché.
     await cache.cancelQueries(filters)
     await cache.invalidateQueries(filters)
@@ -192,6 +196,57 @@ export function createDashboard() {
     return refresh(workspace)
   }
 
+  function prepareDetail(id: string, params: Params) {
+    const page = resourceOptions(client, snapshot.workspace, 'appointments', params)
+    const result = cache.getQueryData(page.queryKey)
+    const row = result?.data.items.find(item => item.cita_id === id)
+    if (!row || result?.meta?.version !== snapshot.version || cache.getQueryState(page.queryKey)?.isInvalidated) return
+    cache.setQueryData(resourceOptions(client, snapshot.workspace, 'appointment', { id }).queryKey, {
+      data: row,
+      meta: result.meta,
+    })
+  }
+
+  async function showOffer(change: Command, result: Outcome, row: AgendaRow) {
+    const { workspace, serverNow, version, clockView, pendingOffer } = result
+    if (
+      !workspace ||
+      !clockView ||
+      !pendingOffer ||
+      pendingOffer.cita_id !== row.cita_id ||
+      needsClockRefresh(clockView.clock, clockView.nextCloseAt, clockView.simulatedAt)
+    )
+      return false
+    const id = row.cita_id
+    const filters = affectedQueries(workspace, affected(change), id)
+    // Cancelar las lecturas anteriores antes de publicar la versión confirmada.
+    await cache.cancelQueries(filters)
+    await cache.invalidateQueries({ ...filters, refetchType: 'none' })
+    const meta = { version, serverNow }
+    const detail = resourceOptions(client, workspace, 'appointment', { id })
+    const offers = resourceOptions(client, workspace, 'offers', {
+      appointment: id,
+      reply: 'pending',
+      page: 1,
+      limit: 1,
+    })
+    cache.setQueryData(detail.queryKey, { data: { ...row, estado: 'cancelada' }, meta })
+    cache.setQueryData(offers.queryKey, {
+      data: { items: [pendingOffer], pagination: { page: 1, limit: 1, total: 1 } },
+      meta,
+    })
+    origin = serverNow - performance.now()
+    update({ workspace, clock: clockView, version, error: '' })
+    // Las demás vistas se revalidan sin bloquear el diálogo de la oferta.
+    void cache.refetchQueries({
+      ...filters,
+      type: 'active',
+      stale: true,
+      predicate: query => filters.predicate(query) && query.queryKey[1] !== 'events',
+    })
+    return true
+  }
+
   async function perform(change: Command, fresh = false) {
     if (snapshot.busy || !snapshot.clock) return
     ++sequence
@@ -199,6 +254,11 @@ export function createDashboard() {
     let saved: Outcome | undefined
     try {
       await cache.cancelQueries({ queryKey: [snapshot.workspace, 'clock'] })
+      const row =
+        change.action !== 'clock'
+          ? cache.getQueryData(resourceOptions(client, snapshot.workspace, 'appointment', { id: change.id }).queryKey)
+              ?.data
+          : undefined
       const result = await client.write(snapshot.workspace, { ...change, version: snapshot.version }, fresh)
       if (fresh || result.workspace !== snapshot.workspace) {
         if (!client.offline) saveWorkspace(result.workspace ?? undefined)
@@ -207,7 +267,9 @@ export function createDashboard() {
       } else if (result.workspace && !client.offline) {
         publishChange(result.workspace, result.version)
       }
-      await synchronize(false, change, fresh, result)
+      if (!row || pending || !result.pendingOffer || !(await showOffer(change, result, row))) {
+        await synchronize(false, change, fresh, result)
+      }
       saved = result
     } catch (error) {
       await synchronize()
@@ -229,6 +291,7 @@ export function createDashboard() {
     now,
     time,
     perform,
+    prepareDetail,
     get: () => snapshot,
     options: <K extends Name>(name: K, params: Params) => resourceOptions(client, snapshot.workspace, name, params),
     subscribe(listener: () => void) {

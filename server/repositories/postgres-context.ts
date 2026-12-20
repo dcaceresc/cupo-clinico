@@ -30,7 +30,7 @@ export async function lockSession(tx: Transaction, key: string) {
   return session
 }
 
-export async function readClock(tx: Transaction, key: string, setting: boolean) {
+export async function readClock(tx: Transaction, key: string, setting: boolean, includePending: boolean) {
   const [row] = (
     await tx.execute<{
       at: string | null
@@ -38,14 +38,16 @@ export async function readClock(tx: Transaction, key: string, setting: boolean) 
       day: string
       deadline: string | null
       latest: string | null
+      pending: number | null
     }>(sql`
     select to_char(c.at,'YYYY-MM-DD HH24:MI') as at,c.started_at_ms as started,c.day::text,
-    case when c.at is not null then (${nextDeadline}) end as deadline,
+    case when c.at is not null or ${includePending} then (${nextDeadline}) end as deadline,
+    case when ${includePending} then (select count(*)::int from recoveries where session_id=s.id and status='open') end as pending,
     ${setting ? sql`(select to_char(max(at),'YYYY-MM-DD HH24:MI') from appointment_events where session_id=${key})` : sql`null`} as latest
     from sessions s left join simulation_clocks c on c.session_id=s.id where s.id=${key}`)
   ).rows
   const clock: Clock | undefined = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
-  return { clock, deadline: row.deadline, latest: row.latest ?? undefined }
+  return { clock, pending: row.pending, deadline: row.deadline, latest: row.latest ?? undefined }
 }
 
 const time = (at: SQL, seconds: SQL) =>

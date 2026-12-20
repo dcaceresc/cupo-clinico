@@ -45,6 +45,21 @@ El benchmark exige al menos un 50 % menos de sentencias por operación y un máx
 
 Con 50.000 pacientes, `EXPLAIN (ANALYZE, BUFFERS)` mostró un recorrido del índice `waiting_candidates_idx` para encontrar al siguiente candidato y de `appointments_patient_idx` para excluir solapamientos. Se conservaron los índices existentes.
 
+## Detalle y gestión de cupos en Neon
+
+Se midieron cuatro lecturas por recurso sobre la plantilla de una rama de pruebas en São Paulo con la conexión agrupada abierta. Los rangos incluyen el viaje a PostgreSQL y el procesamiento del repositorio. La medición de ofertas y cupos usa la plantilla sin ofertas pendientes.
+
+| Recurso | Sentencias anteriores | Sentencias actuales | Antes | Después |
+| --- | ---: | ---: | ---: | ---: |
+| Detalle | 4 | 1 | 248–320 ms | 65–67 ms |
+| Historial | 5 | 1 | 288–330 ms | 64–87 ms |
+| Ofertas | 4 | 1 | 241–291 ms | 65–73 ms |
+| Cupos | 4 | 1 | 228–301 ms | 67–68 ms |
+
+En una prueba de lectura con `pnpm dev:neon` y Chromium, la ficha de CIT-0068 apareció en 32 ms desde el clic. El historial terminó de cargar a los 214 ms. La segunda apertura usó solo la caché. Estos valores dependen de la red y del estado del servidor. En desarrollo con Neon, las conexiones inactivas del proceso se conservan hasta 60 segundos para facilitar su reutilización durante la revisión de la ficha.
+
+La cancelación se validó en PostgreSQL local con Playwright. La prueba mantiene bloqueada la recarga de la agenda y comprueba que ya se puede ver la oferta confirmada y el contador sin esperar nuevas peticiones al reloj, la ficha ni las ofertas. La escritura todavía requiere una transacción. No se midieron escrituras remotas.
+
 ## Latencia de red
 
 La API se ejecuta en São Paulo (`gru1`), junto a la región de Neon (`aws-sa-east-1`). Antes del cambio, Vercel ejecutaba la función en Washington (`iad1`). Cada consulta SQL secuencial añadía un viaje entre regiones. Para verificar la ubicación después de desplegar, revisa la región de la función en Vercel y el encabezado `x-vercel-id` de una respuesta de la API.

@@ -10,7 +10,10 @@ export function getDatabase() {
   const mode = process.env.CUPO_STORAGE ?? (process.env.VERCEL ? 'neon' : 'local')
   if (mode === 'neon') {
     if (!process.env.VERCEL && !process.env.DATABASE_URL) process.loadEnvFile('.env.local')
-    connection = connect(neonConfig(process.env.DATABASE_URL))
+    const config = neonConfig(process.env.DATABASE_URL)
+    // En desarrollo se suele revisar la ficha más de diez segundos antes de actuar.
+    if (!process.env.VERCEL) config.idleTimeoutMillis = 60_000
+    connection = connect(config)
   } else {
     if (process.env.VERCEL || (mode !== 'local' && mode !== 'test')) throw new Error('Invalid storage mode.')
     if (!process.env.CUPO_DB_PASSWORD) process.loadEnvFile('.env.db')

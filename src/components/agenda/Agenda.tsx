@@ -53,11 +53,18 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
   const { patient, day: selected, ...params } = filters
   const search = useDebounced(normalizePatientCode(patient))
   const typing = search !== normalizePatientCode(patient)
-  const query = useResource(
-    'appointments',
-    { ...params, patient: normalizePatientCode(patient), desde: selected, hasta: selected, limit: pageSize },
-    !slots && !typing && selected === day,
-  )
+  const pageParams = {
+    ...params,
+    patient: normalizePatientCode(patient),
+    desde: selected,
+    hasta: selected,
+    limit: pageSize,
+  }
+  const query = useResource('appointments', pageParams, !slots && !typing && selected === day)
+  function openDetail(id: string) {
+    controller.prepareDetail(id, pageParams)
+    onDetail(id)
+  }
   const view = query.data
   const specialties = useResource('specialties', { limit: 100 })
   const professionals = useResource('professionals', { limit: 100 })
@@ -194,7 +201,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
               <tbody id="rows" inert={loading} aria-busy={loading || undefined}>
                 {loading && skeleton
                   ? Array.from({ length: pageSize }, (_, i) => <AgendaSkeleton key={i} />)
-                  : view && <AppointmentRows rows={view.items} onDetail={onDetail} />}
+                  : view && <AppointmentRows rows={view.items} onDetail={openDetail} />}
               </tbody>
             </table>
           </div>

@@ -581,3 +581,40 @@ test('R3/R5: advance unanswered offers in order until exhaustion and reject stal
     'conflict',
   )
 })
+
+test('R2/R5: fetch each dialog resource in one statement and match the cancellation response', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const service = await postgresService(db, () => 0)
+  await service.mutate(key, { action: 'clock', at: '2026-12-17 08:55', version: 0 }, true)
+  const result = await service.mutate(key, { ...cancel, version: 1 })
+  assert.ok(typeof result !== 'string' && 'pendingOffer' in result && result.pendingOffer)
+  const queries: string[] = []
+  const traced = drizzle(db.$client, {
+    logger: {
+      logQuery(statement) {
+        queries.push(statement)
+      },
+    },
+  })
+  for (const name of ['clock', 'appointment', 'events', 'slots', 'offers'] as const) {
+    queries.length = 0
+    const read = await postgresResource(
+      traced,
+      key,
+      query(name, name === 'offers' ? 'appointment=' + id + '&reply=pending&limit=1' : ''),
+      0,
+    )
+    assert.ok(read && read !== 'expired')
+    assert.equal(queries.length, 1, name)
+    if (name === 'clock') assert.deepEqual(result.clockView, read.data)
+    if (name === 'offers') {
+      assert.ok(typeof read.data === 'object' && 'items' in read.data && Array.isArray(read.data.items))
+      assert.deepEqual(result.pendingOffer, read.data.items[0])
+    }
+  }
+  const missing = await postgresResource(traced, key, query('events', '', 'unknown'), 0)
+  assert.ok(missing && missing !== 'expired' && missing.data === 'missingAppointment')
+})

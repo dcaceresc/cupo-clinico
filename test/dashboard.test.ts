@@ -238,3 +238,56 @@ test('R1: a tab notification supersedes an in-flight clock read for the same wor
   assert.equal(controller.get().day, '2026-12-17')
   assert.equal(controller.get().error, '')
 })
+
+test('R1: reuse only the current agenda page when preparing the detail', async t => {
+  const controller = createDashboard()
+  t.mock.method(globalThis, 'fetch', async (url: string) =>
+    url.includes('/clock') ? clock() : Response.json({ data: { workspace, version: 1 } }),
+  )
+  t.after(controller.start(client, workspace))
+  await setImmediate()
+  const params = { page: 1, limit: 7 }
+  const page = controller.options('appointments', params).queryKey
+  const detail = controller.options('appointment', { id: 'CIT-0068' }).queryKey
+  for (const version of [0, 1]) {
+    controller.cache.setQueryData([...page], { data: { items: [{ cita_id: 'CIT-0068' }] }, meta: { version } })
+    controller.prepareDetail('CIT-0068', params)
+    assert.equal(Boolean(controller.cache.getQueryData(detail)), version === 1)
+  }
+  controller.cache.removeQueries({ queryKey: detail })
+  await controller.cache.invalidateQueries({ queryKey: page })
+  controller.prepareDetail('CIT-0068', params)
+  assert.equal(controller.cache.getQueryData(detail), undefined)
+})
+
+test('R2: refresh the clock when a cancellation response lacks the optional offer data', async t => {
+  const controller = createDashboard()
+  let reads = 0
+  const id = 'CIT-0068'
+  t.mock.method(globalThis, 'fetch', async (url: string, init: RequestInit) => {
+    if (init.method === 'POST')
+      return Response.json({
+        data: {
+          workspace,
+          version: 2,
+          serverNow: 1000,
+          recovery: 'open',
+          offer: { id: id + ':PAC-022', paciente_id: 'PAC-022' },
+        },
+      })
+    if (url.includes('/clock')) return clock(reference, ++reads)
+    return Response.json({ data: { workspace, version: 1 } })
+  })
+  t.after(controller.start(client, workspace))
+  await setImmediate()
+  controller.cache.setQueryData([...controller.options('appointment', { id }).queryKey], { data: { cita_id: id } })
+  await controller.perform({ action: 'transition', id, status: 'cancelada' })
+  assert.equal(reads, 2)
+  assert.equal(controller.get().version, 2)
+  assert.equal(
+    controller.cache.getQueryData(
+      controller.options('offers', { appointment: id, reply: 'pending', page: 1, limit: 1 }).queryKey,
+    ),
+    undefined,
+  )
+})

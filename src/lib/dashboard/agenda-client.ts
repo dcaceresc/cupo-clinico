@@ -1,7 +1,7 @@
 import type {
   AgendaMutation,
   AgendaState,
-  Clock,
+  ClockView,
   DemoData,
   NextStatus,
   Offer,
@@ -22,11 +22,13 @@ export type Session = Meta & { workspace: string | null }
 export type Change = Exclude<AgendaMutation, { action: 'offer' }>
 export type Outcome = Session & {
   recovery?: Recovery['status'] | null
+  pendingOffer?: Resources['offers']['items'][number]
+  clockView?: ClockView
   offer?: { id: string; paciente_id: string } | null
 }
 export interface Resources {
   session: Session
-  clock: { clock: Clock | null; simulatedAt: string; nextCloseAt: string | null; pendingCount: number }
+  clock: ClockView
   appointments: Page<AgendaRow> & { pagination: { counts: Record<Group, number> } }
   appointment: AgendaRow
   events: Page<AgendaState['events'][number]>

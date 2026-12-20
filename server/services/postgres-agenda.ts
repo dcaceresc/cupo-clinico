@@ -145,14 +145,21 @@ export function postgresAgenda(db: Database, now: () => number) {
     try {
       return await db.transaction(async tx => {
         if (create && !(await startSession(tx, key))) return 'conflict' as const
-        const session = await lockSession(tx, key)
+        // Una fila recién insertada ya pertenece exclusivamente a esta transacción.
+        const session = create ? { version: 0 } : await lockSession(tx, key)
         if (!session) return 'missingSession' as const
         if (input && session.version !== input.version) {
           if (create) throw new RejectedCreation('conflict')
           return 'conflict' as const
         }
         const instant = now()
-        const { clock, latest, deadline } = await readClock(tx, key, input?.action === 'clock')
+        const cancelling = input?.action === 'transition' && input.status === 'cancelada'
+        const { clock, latest, deadline, pending } = await readClock(
+          tx,
+          key,
+          input?.action === 'clock',
+          cancelling || input?.action === 'reply',
+        )
         const current = simulatedTime(clock, instant)
         const closures =
           clock && (clock.day !== current.slice(0, 10) || (deadline && deadline <= current))
@@ -191,7 +198,21 @@ export function postgresAgenda(db: Database, now: () => number) {
           session.version++
           if (batch.replacement) await reassign(tx, key, batch.replacement, batch.answers[0].respondedAt!)
         }
-        return failure ?? { state, version: session.version, serverNow: now() }
+        if (failure) return failure
+        const serverNow = now()
+        // Una oferta nueva sustituye el cierre al final de la cita por su hora de inicio.
+        // Si hubo otros vencimientos se vuelve a consultar el reloj después de guardar.
+        const start = state.agenda[0]?.fecha_hora
+        const clockView =
+          pending !== null && !closures && batch.offers.length === 1 && start
+            ? {
+                clock: clock ?? null,
+                simulatedAt: simulatedTime(clock, serverNow),
+                pendingCount: pending + Number(cancelling),
+                nextCloseAt: !deadline || start < deadline ? start : deadline,
+              }
+            : undefined
+        return { state, version: session.version, serverNow, clockView }
       })
     } catch (error) {
       if (error instanceof RejectedCreation) return error.failure

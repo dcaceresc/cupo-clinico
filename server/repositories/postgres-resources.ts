@@ -91,6 +91,47 @@ function pageProjection(key: string, q: ResourceQuery) {
       const order = q.group === 'history' ? sql`a.starts_at desc, a.id desc` : sql`a.starts_at, a.id`
       return pageQuery(q, appointmentFields, sql`${source} and ${groups[q.group]}`, order, totals)
     }
+    case 'slots':
+      return pageQuery(
+        q,
+        sql`a.id as cita_id, ${dateTime(sql`a.starts_at`)} as fecha_hora, s.name as especialidad,
+        a.box, a.professional_id as profesional_id, a.duration_minutes as duracion_min, a.center_id as centro_id,
+        pending.patient_id as paciente_id, pending.priority`,
+        schedule(key, q),
+        sql`a.starts_at, a.id`,
+      )
+    case 'offers': {
+      const search = normalizeSearch(q.search ?? '')
+      const replies = Object.entries(replyLabels)
+        .filter(([, label]) => normalizeSearch(label).includes(search))
+        .map(([key]) => key)
+      return pageQuery(
+        q,
+        sql`appointment_id || ':' || patient_id as id, appointment_id as cita_id,
+        patient_id as paciente_id, priority, entered::text, ${precise(sql`o.at`, sql`with_seconds`)} as at, actor, reply,
+        ${precise(sql`responded_at`, sql`response_with_seconds`)} as "respondedAt", answered_by as "answeredBy"`,
+        sql`from offers o where session_id = ${key} ${dates(sql`o.at`, q)} ${patient(sql`patient_id`, q)}
+          ${
+            search
+              ? sql`and (strpos(replace(upper(appointment_id), '-', ''), ${search}) > 0
+            or strpos(replace(upper(patient_id), '-', ''), ${search}) > 0
+            or reply::text = any(${sql.param(replies)}::text[]))`
+              : sql.empty()
+          }
+          ${q.appointment ? sql`and appointment_id = ${q.appointment}` : sql.empty()}
+          ${q.reply ? sql`and reply = ${q.reply}` : sql.empty()}`,
+        sql`o.at desc, appointment_id, patient_id`,
+      )
+    }
+    case 'events': {
+      const events = pageQuery(
+        q,
+        sql`appointment_id as appointment, ${precise(sql`at`, sql`with_seconds`)} as at, label, detail, actor`,
+        sql`from appointment_events where session_id = ${key} and appointment_id = ${q.id}`,
+        sql`id desc`,
+      )
+      return sql`case when exists(select 1 from appointments where session_id=${key} and id=${q.id}) then ${events} end`
+    }
     case 'waiting':
       return waitingQuery(key, q)
     case 'centers':
@@ -145,69 +186,20 @@ async function candidatePage(tx: Transaction | Database, key: string, q: Resourc
 }
 
 function pageResult({ items, total, counts }: PageResult, q: ResourceQuery) {
+  if (q.resource === 'offers') {
+    for (const row of items) {
+      if (!row.respondedAt) delete row.respondedAt
+      if (!row.answeredBy) delete row.answeredBy
+    }
+  }
   const info = pagination(total, q)
   return { items, pagination: counts ? { ...info, counts } : info }
 }
 
 async function project(tx: Transaction | Database, key: string, q: ResourceQuery) {
   switch (q.resource) {
-    case 'appointment':
-      return (
-        (await tx.execute(sql`select ${appointmentFields} ${schedule(key, q)} and a.id = ${q.id}`)).rows[0] ??
-        ('missingAppointment' as const)
-      )
-    case 'events': {
-      const found = await tx.execute(sql`select 1 from appointments where session_id = ${key} and id = ${q.id}`)
-      if (!found.rowCount) return 'missingAppointment' as const
-      return page(
-        tx,
-        q,
-        sql`appointment_id as appointment, ${precise(sql`at`, sql`with_seconds`)} as at, label, detail, actor`,
-        sql`from appointment_events where session_id = ${key} and appointment_id = ${q.id}`,
-        sql`id desc`,
-      )
-    }
     case 'candidates':
       return candidatePage(tx, key, q)
-    case 'slots':
-      return page(
-        tx,
-        q,
-        sql`a.id as cita_id, ${dateTime(sql`a.starts_at`)} as fecha_hora, s.name as especialidad,
-        a.box, a.professional_id as profesional_id, a.duration_minutes as duracion_min, a.center_id as centro_id,
-        pending.patient_id as paciente_id, pending.priority`,
-        schedule(key, q),
-        sql`a.starts_at, a.id`,
-      )
-    case 'offers': {
-      const search = normalizeSearch(q.search ?? '')
-      const replies = Object.entries(replyLabels)
-        .filter(([, label]) => normalizeSearch(label).includes(search))
-        .map(([key]) => key)
-      const result = await page(
-        tx,
-        q,
-        sql`appointment_id || ':' || patient_id as id, appointment_id as cita_id,
-        patient_id as paciente_id, priority, entered::text, ${precise(sql`o.at`, sql`with_seconds`)} as at, actor, reply,
-        ${precise(sql`responded_at`, sql`response_with_seconds`)} as "respondedAt", answered_by as "answeredBy"`,
-        sql`from offers o where session_id = ${key} ${dates(sql`o.at`, q)} ${patient(sql`patient_id`, q)}
-          ${
-            search
-              ? sql`and (strpos(replace(upper(appointment_id), '-', ''), ${search}) > 0
-            or strpos(replace(upper(patient_id), '-', ''), ${search}) > 0
-            or reply::text = any(${sql.param(replies)}::text[]))`
-              : sql.empty()
-          }
-          ${q.appointment ? sql`and appointment_id = ${q.appointment}` : sql.empty()}
-          ${q.reply ? sql`and reply = ${q.reply}` : sql.empty()}`,
-        sql`o.at desc, appointment_id, patient_id`,
-      )
-      for (const row of result.items) {
-        if (!row.respondedAt) delete row.respondedAt
-        if (!row.answeredBy) delete row.answeredBy
-      }
-      return result
-    }
     case 'metrics':
       return (
         await tx.execute(sql`select count(*) filter (where status <> 'late')::int as released,
@@ -241,9 +233,14 @@ async function project(tx: Transaction | Database, key: string, q: ResourceQuery
 export async function postgresResource(db: Database, workspace: string | null, q: ResourceQuery, now: number) {
   const key = workspace ?? templateId
   const projection = pageProjection(key, q)
+  const appointment =
+    q.resource === 'appointment'
+      ? sql`(select row_to_json(detail) from (select ${appointmentFields} ${schedule(key, q)} and a.id=${q.id}) detail)`
+      : undefined
   async function read(executor: Database | Transaction) {
     const [row] = (
       await executor.execute<{
+        appointment: Record<string, unknown> | null
         result: PageResult | null
         pending: number
         version: number
@@ -251,7 +248,7 @@ export async function postgresResource(db: Database, workspace: string | null, q
         started: string
         day: string
         deadline: string | null
-      }>(sql`select ${projection ?? sql`null`} as result, s.version, ${dateTime(sql`c.at`)} as at, c.started_at_ms as started, c.day::text,
+      }>(sql`select ${projection ?? sql`null`} as result, ${appointment ?? sql`null`} as appointment, s.version, ${dateTime(sql`c.at`)} as at, c.started_at_ms as started, c.day::text,
       case when ${q.resource === 'clock'} then (select count(*)::int from recoveries
         where session_id = s.id and status = 'open') end as pending,
       case when c.at is not null or ${q.resource === 'clock'} then (
@@ -269,10 +266,12 @@ export async function postgresResource(db: Database, workspace: string | null, q
     if (q.resource === 'clock')
       return { data: { pendingCount: row.pending, clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }, meta }
     if (q.resource === 'session') return { data: { workspace, ...meta }, meta }
+    if (appointment || (q.resource === 'events' && !row.result))
+      return { data: row.appointment ?? ('missingAppointment' as const), meta }
     if (row.result) return { data: pageResult(row.result, q), meta }
     return { data: await project(executor, key, q), meta }
   }
-  if (projection || q.resource === 'session' || q.resource === 'clock') return read(db)
+  if (appointment || projection || q.resource === 'session' || q.resource === 'clock') return read(db)
   return db.transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }
 

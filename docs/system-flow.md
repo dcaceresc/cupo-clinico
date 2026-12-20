@@ -1,6 +1,6 @@
 # Cómo funciona Cupo Clínico
 
-**Abrir una cita y guardar un cambio siguen caminos distintos.** Para abrir el detalle, React pide la cita y una página de su historial. Para confirmarla, envía el identificador y la versión de la sesión. El servidor verifica la versión y procesa solo los vencimientos y los datos necesarios para esa acción. Una confirmación ordinaria en una sesión existente no consulta la lista de espera.
+**Abrir una cita y guardar un cambio siguen caminos distintos.** Al abrir el detalle, React reutiliza la cita visible de la versión actual y pide la primera página del historial si todavía no está en caché. Para confirmarla, envía el identificador y la versión de la sesión. El servidor verifica la versión y procesa solo los vencimientos y los datos necesarios para esa acción. Una confirmación ordinaria en una sesión existente no consulta la lista de espera.
 
 La [plantilla de la demo](../src/data/demo.json) contiene **153 citas y 40 entradas en espera**. Las [5.000 entradas](../scripts/waiting-fixture.ts) pertenecen a una prueba de rendimiento. Las cantidades reales de cada sesión pueden cambiar.
 
@@ -61,7 +61,7 @@ Al cambiar un filtro se vuelve a la primera página. Para buscar un paciente se 
 
 Seguiremos la cita ficticia **CIT-0053**, del 17 de diciembre. Los ejemplos usan un UUID y una hora de servidor de ejemplo. La confirmación y la cancelación se reprodujeron con el servicio de agenda en memoria y los datos de la demo.
 
-[AppointmentDetail](../src/components/appointments/AppointmentDetail.tsx) solicita dos recursos. En la primera visita aún no existe una sesión propia.
+[AppointmentDetail](../src/components/appointments/AppointmentDetail.tsx) utiliza dos recursos. Si la página visible corresponde a la versión actual y no se ha invalidado, React muestra la ficha desde la fila y solo pide el historial que falte. Las acciones esperan al historial para comprobar sus límites horarios. Si falta la ficha se consulta por ID. Cada lectura requiere una sentencia SQL cuando no hay vencimientos pendientes.
 
 ```http
 GET /api/v1/appointments/CIT-0053
@@ -213,7 +213,11 @@ La selección se hace en el servidor. Busca el mismo centro y especialidad, excl
 }
 ```
 
-React cierra el detalle y abre [el diálogo de oferta](../src/components/offers/OfferDialog.tsx). Consulta la cita y pide `GET /api/v1/offers?appointment=CIT-0053&reply=pending&page=1&limit=1` con el mismo `workspace`. La primera oferta ya se generó al cancelar. El operador registra la respuesta del paciente en la demo.
+El ejemplo muestra los campos obligatorios. Cuando se genera una oferta, `pendingOffer` incluye además su prioridad, fecha de ingreso, hora y actor. Si no hubo otros vencimientos, `clockView` contiene el reloj, la hora simulada, el próximo cierre y la cantidad de cupos pendientes. Ambos campos son opcionales.
+
+React publica la versión confirmada, actualiza la ficha, guarda la oferta en la caché de esa sesión y abre [el diálogo de oferta](../src/components/offers/OfferDialog.tsx). La agenda se actualiza en segundo plano. Al rechazar o registrar una llamada sin respuesta se puede mostrar al siguiente paciente por la misma vía.
+
+Si faltan datos o ya hay otro cierre pendiente, el controlador vuelve a sincronizar el reloj. El diálogo puede recuperar la cita y solicitar `GET /api/v1/offers?appointment=CIT-0053&reply=pending&page=1&limit=1` con el mismo `workspace`.
 
 ```http
 POST /api/v1/offers/CIT-0053%3APAC-022/response?workspace=11111111-1111-4111-8111-111111111111
@@ -282,7 +286,7 @@ Los cierres pueden afectar citas fuera de la página visible. Se ejecutan al pro
 
 ## 8. Por qué aparecen más solicitudes después de guardar
 
-La respuesta de escritura es un resumen. El controlador bloquea acciones simultáneas en esa pantalla, espera el resultado, sincroniza el reloj y marca como desactualizadas las consultas afectadas. Las vistas activas vuelven a pedir sus datos. Las demás se actualizan cuando vuelven a usarse.
+La respuesta de escritura es un resumen. El controlador bloquea acciones simultáneas en esa pantalla, espera el resultado y marca como desactualizadas las consultas afectadas. Si recibe la oferta y el reloj vigentes junto con la escritura, usa esos datos directamente. Las vistas activas vuelven a pedir sus datos. Las demás se actualizan cuando vuelven a usarse.
 
 | Cambio en la misma sesión | Consultas que se marcan para actualizar |
 | --- | --- |
@@ -294,7 +298,7 @@ La respuesta de escritura es un resumen. El controlador bloquea acciones simult�
 | Ajustar reloj | Recursos dinámicos salvo espera |
 | Detectar otra versión o vencimiento | Todos los recursos dinámicos |
 
-El detalle y el reloj se consideran desactualizados de inmediato. Las páginas de agenda y espera se conservan vigentes 30 segundos, los eventos y ofertas un minuto y los catálogos entre una y 24 horas. Estos plazos permiten reutilizar resultados cuando se solicita un recurso. No programan consultas periódicas.
+El detalle se mantiene vigente cinco segundos. El reloj se considera desactualizado de inmediato. Las páginas de agenda y espera se conservan vigentes 30 segundos, los eventos y ofertas un minuto y los catálogos entre una y 24 horas. Estos plazos permiten reutilizar resultados cuando se solicita un recurso. No programan consultas periódicas.
 
 **Dos pestañas.** La versión pertenece a toda la sesión. Si ambas ven la versión 2 y una guarda la 3, la otra puede recibir un conflicto aunque estuviera editando otra cita. [El navegador](../src/lib/dashboard/workspace.ts) comunica el identificador y la versión mediante `localStorage`. Las demás pestañas consultan al servidor. También se sincronizan al recuperar el foco o la conexión cuando corresponde.
 

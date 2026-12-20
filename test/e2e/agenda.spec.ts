@@ -160,7 +160,7 @@ test('CA1: load only visible resources and reuse cached pages without polling', 
   expect(duplicates).toEqual([])
 })
 
-test('R2/R5: show progress until cancellation, offer and slot requests finish', async ({ page }) => {
+test('R2/R5: display the confirmed offer without blocking on secondary reads', async ({ page }) => {
   await page.goto('/')
   await setClock(page, '08:55')
   await openAppointment(page, 'PAC-200', 'CIT-0068')
@@ -178,18 +178,22 @@ test('R2/R5: show progress until cancellation, offer and slot requests finish', 
     return gate.resolve
   }
   const cancel = await hold('**/api/v1/appointments/CIT-0068/cancel?*')
-  const offer = await hold('**/api/v1/offers?*')
+  const refresh = await hold('**/api/v1/appointments?*')
+  const blocking: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (request.method() === 'GET' && /\/(clock|offers|appointments\/CIT-0068)$/.test(path)) blocking.push(path)
+  })
   await page.locator('[data-status=cancelada]').click()
   await expect(page.locator('#detail')).toContainText('Cancelando cita…')
   await expect(page.locator('#detail .detail-actions span').first()).toBeVisible()
   await expect(page.locator('#slots-tab')).toBeHidden()
   await page.locator('#appointment-detail').screenshot({ path: test.info().outputPath('cancel.png') })
   cancel()
-  await expect(page.locator('#offer-dialog')).toContainText('Cargando oferta del cupo…')
-  await expect(page.locator('[data-reply]')).toHaveCount(0)
-  await page.locator('#offer-dialog').screenshot({ path: test.info().outputPath('offer.png') })
-  offer()
   await expect(page.locator('#offers')).toContainText('PAC-022')
+  await expect(page.locator('#slots-tab')).toBeVisible()
+  expect(blocking).toEqual([])
+  refresh()
   await page.keyboard.press('Escape')
   const slots = await hold('**/api/v1/slots?*')
   await page.locator('#slots-tab').click()

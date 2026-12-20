@@ -199,7 +199,7 @@ En todas las demás escrituras añade `?workspace=<uuid>` a la URL y usa el últ
 | `POST slots/{id}/offers` | `version` |
 | `POST offers/{id}/response` | `version` y `reply` con `accepted`, `rejected` o `unanswered` |
 
-Para reproducir la reasignación de Cardiología desde una sesión nueva, configura el reloj en `2026-12-17 08:55` y cancela `CIT-0068`. La primera oferta se registra al cancelar. Usa el valor completo de `data.offer.id` para rechazar la oferta de PAC-022 y aceptar la siguiente de PAC-014. Comprueba `data.replacement` y consulta `GET /api/v1/offers?workspace=<uuid>&appointment=CIT-0068` para revisar el historial.
+Para reproducir la reasignación de Cardiología desde una sesión nueva, configura el reloj en `2026-12-17 08:55` y cancela `CIT-0068`. La primera oferta se registra al cancelar. Los campos opcionales `pendingOffer` y `clockView` permiten mostrar el paciente y el contador al confirmar la escritura, mientras la agenda se refresca en segundo plano. Usa el valor completo de `data.offer.id` para rechazar la oferta de PAC-022 y aceptar la siguiente de PAC-014. Comprueba `data.replacement` y consulta `GET /api/v1/offers?workspace=<uuid>&appointment=CIT-0068` para revisar el historial.
 
 Pedir la oferta de un cupo con oferta pendiente devuelve la vigente. Si se agotaron los candidatos y el cupo aún no empezó, la solicitud vuelve a evaluar la disponibilidad. Una oferta respondida no se puede reutilizar para responder en nombre de otra persona.
 
@@ -207,11 +207,11 @@ Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repet
 
 ### Carga por vista y caché
 
-Al [cancelar una cita](docs/screenshots/cancellation-loading.png), el detalle mantiene visibles el paciente y el horario mientras el servidor procesa el cambio. Si se libera el cupo, el diálogo de [gestión de cupos](docs/screenshots/offer-loading.png) muestra el estado de carga hasta recibir la oferta. Las acciones vuelven a estar disponibles al terminar la operación. Los indicadores respetan la preferencia de movimiento reducido.
+Al [cancelar una cita](docs/screenshots/cancellation-loading.png), el detalle mantiene visibles el paciente y el horario mientras el servidor procesa el cambio. El diálogo de [gestión de cupos](docs/screenshots/offer-loading.png) muestra el estado de carga solo si falta información de la oferta. Las acciones vuelven a estar disponibles al terminar la operación. Los indicadores respetan la preferencia de movimiento reducido.
 
-La primera visita consulta la sesión y el reloj. Con el día simulado resuelto, pide la página de citas y los catálogos de especialidades, profesionales y boxes. La lista de espera solicita su página y los centros al abrirla. El detalle de cita consulta la ficha y sus eventos. Jefatura solicita indicadores y recordatorios, y carga el historial al seleccionar su pestaña.
+La primera visita consulta la sesión y el reloj. Con el día simulado resuelto, pide la página de citas y los catálogos de especialidades, profesionales y boxes. La lista de espera solicita su página y los centros al abrirla. El detalle reutiliza la fila de la agenda cuando su versión coincide y solicita los eventos que falten. Jefatura solicita indicadores y recordatorios, y carga el historial al seleccionar su pestaña.
 
-React difiere las vistas secundarias con `React.lazy`. TanStack Query separa la caché en memoria por sesión, recurso y parámetros, comparte peticiones simultáneas y cancela los fetch obsoletos. Los resultados de agenda, espera, cupos, indicadores y recordatorios se mantienen frescos 30 segundos. Los eventos y ofertas duran un minuto, los profesionales, centros y boxes una hora, y las especialidades un día. El detalle y el reloj se consultan bajo demanda. Al escribir se invalidan los recursos afectados. Una sesión nueva limpia la caché.
+React difiere las vistas secundarias con `React.lazy`. TanStack Query separa la caché en memoria por sesión, recurso y parámetros, comparte peticiones simultáneas y cancela los fetch obsoletos. Los resultados de agenda, espera, cupos, indicadores y recordatorios se mantienen frescos 30 segundos. Los eventos y ofertas duran un minuto, los profesionales, centros y boxes una hora, y las especialidades un día. La ficha se conserva vigente cinco segundos. El reloj se sincroniza bajo demanda. Al escribir se invalidan los recursos afectados. Una sesión nueva limpia la caché.
 
 ### Recorrido de una operación de agenda
 
