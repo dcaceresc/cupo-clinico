@@ -34,7 +34,6 @@ const statuses = [...new Set(Object.values(routes).flat())]
   <body>
     <template id="btn-detail"><IconButton action="detail" class="row-button" aria-haspopup="dialog" /></template>
     <template id="btn-offers"><Button action="offers" aria-haspopup="dialog" /></template>
-    <template id="btn-time"><Button action="time" /></template>
     <template id="btn-session"><Button action="session" /></template>
     <template id="btn-cancel"><Button action="cancel" /></template>
     {statuses.map(status => <template id={'btn-' + status}><Button action={status} data-status={status} /></template>)}
@@ -79,11 +78,12 @@ const statuses = [...new Set(Object.values(routes).flat())]
                 <IconButton id="next-day" action="next" label="Día siguiente" />
                 <Button id="today" action="today" title="Volver a la fecha de referencia de la demo" />
               </div>
-              <div class="table-filters">
+              <div id="agenda-filters" class="table-filters">
                 <PatientSearch id="patient-search" />
                 <label class="select-field"><Icon name="filter-outline" /><select id="specialty" aria-label="Especialidad"><option value="">Todas las especialidades</option></select></label>
                 <label class="select-field"><select id="professional" aria-label="Profesional"><option value="">Profesionales</option></select></label>
                 <label class="select-field"><select id="box" aria-label="Box"><option value="">Boxes</option></select></label>
+                <Button id="agenda-clear" action="clearFilters" />
               </div>
             </div>
             <div class="border-b border-line px-4 pt-2 sm:px-6">
@@ -113,9 +113,10 @@ const statuses = [...new Set(Object.values(routes).flat())]
 
         <section class="panel schedule" id="waiting-view" aria-labelledby="waiting-title" hidden>
           <h2 id="waiting-title" class="sr-only">Pacientes en espera</h2>
-          <div class="table-filters">
+          <div id="waiting-filters" class="table-filters">
             <PatientSearch id="waiting-search" />
             <label class="select-field"><select id="center" aria-label="Filtrar por centro"><option value="">Todos los centros</option><option value="CEN-01">CEN-01 · Providencia</option><option value="CEN-02">CEN-02 · Ñuñoa</option></select></label>
+            <Button id="waiting-clear" action="clearFilters" />
           </div>
           <div class="overflow-x-auto">
             <table aria-labelledby="waiting-title">
@@ -137,16 +138,53 @@ const statuses = [...new Set(Object.values(routes).flat())]
         <section class="panel" id="report-view" hidden>
           <div class="panel-header"><div><h2>Recuperación de cupos</h2><p>Resultados de la agenda del 16 al 18 de diciembre de 2026.</p></div></div>
           <div id="report-metrics" class="grid grid-cols-2 gap-3 px-5 pb-5 sm:grid-cols-3 xl:grid-cols-6"></div>
-          <div class="panel-header"><div><h2>Recordatorios prioritarios</h2><p>Citas pendientes con riesgo de inasistencia, ordenadas por número de faltas y hora de cita.</p></div></div>
-          <div class="overflow-x-auto"><table><thead><tr><th>Paciente</th><th>Cita</th><th>Especialidad</th><th>Faltas en 90 días</th></tr></thead><tbody id="reminders"></tbody></table></div>
-          <div class="panel-header border-t border-line">
-            <div>
-              <h2 id="offer-history-title">Historial de ofertas</h2>
-              <p>La sesión seleccionada solo cambia esta tabla.</p>
-            </div>
-            <label class="select-field">Sesión<select id="history-session" aria-label="Sesión del historial de ofertas"></select></label>
+          <div class="report-tabs" role="tablist" aria-label="Consultas de jefatura">
+            <button type="button" role="tab" id="reminders-tab" aria-selected="true" aria-controls="reminders-panel">Recordatorios prioritarios</button>
+            <button type="button" role="tab" id="history-tab" aria-selected="false" aria-controls="history-panel" tabindex="-1">Historial de ofertas</button>
           </div>
-          <div class="overflow-x-auto"><table aria-labelledby="offer-history-title"><thead><tr><th>Cita</th><th>Paciente</th><th>Ofrecida</th><th>Respuesta</th><th>Respondida</th></tr></thead><tbody id="offer-history"></tbody></table></div>
+          <div id="reminders-panel" role="tabpanel" aria-labelledby="reminders-tab" tabindex="0">
+            <p class="px-5 pt-4 text-sm text-muted">Citas pendientes con riesgo de inasistencia, ordenadas por número de faltas y hora de cita.</p>
+            <div id="reminders-filters" class="table-filters" role="group" aria-label="Filtros de recordatorios">
+              <PatientSearch id="reminders-search" />
+              <label class="select-field"><select id="reminders-specialty" aria-label="Especialidad del recordatorio">
+                <option value="">Todas las especialidades</option>
+              </select></label>
+              <label class="select-field">Fecha de la cita
+                <input id="reminders-day" type="date" class="h-9 min-w-0 cursor-pointer bg-transparent text-sm font-medium text-ink" />
+              </label>
+              <Button id="reminders-clear" action="clearFilters" />
+            </div>
+            <div class="overflow-x-auto">
+              <table aria-labelledby="reminders-tab">
+                <thead><tr><th>Paciente</th><th>Cita</th><th>Especialidad</th><th>Faltas en 90 días</th></tr></thead>
+                <tbody id="reminders"></tbody>
+              </table>
+            </div>
+            <Pagination prefix="reminders-" label="Paginación de recordatorios prioritarios" />
+          </div>
+          <div id="history-panel" role="tabpanel" aria-labelledby="history-tab" tabindex="0" hidden>
+            <div id="history-filters" class="table-filters" role="group" aria-label="Filtros de ofertas">
+              <label class="relative min-w-0 grow basis-72">
+                <Icon name="magnify" class="pointer-events-none absolute top-3 left-3 size-4 text-muted" />
+                <input id="history-search" class="control w-full pl-9" type="search" autocomplete="off"
+                  aria-label="Buscar ofertas por cita, paciente o respuesta" placeholder="Buscar cita, paciente o respuesta" />
+              </label>
+              <label class="select-field"><select id="history-reply" aria-label="Respuesta de la oferta">
+                <option value="">Todas las respuestas</option>
+              </select></label>
+              <label class="select-field">Fecha de la oferta
+                <input id="history-day" type="date" class="h-9 min-w-0 cursor-pointer bg-transparent text-sm font-medium text-ink" />
+              </label>
+              <Button id="history-clear" action="clearFilters" />
+            </div>
+            <div class="overflow-x-auto">
+              <table aria-labelledby="history-tab">
+                <thead><tr><th>Cita</th><th>Paciente</th><th>Ofrecida</th><th>Respuesta</th><th>Respondida</th></tr></thead>
+                <tbody id="offer-history"></tbody>
+              </table>
+            </div>
+            <Pagination prefix="history-" label="Paginación del historial de ofertas" />
+          </div>
         </section>
       </div>
     </main>

@@ -135,6 +135,9 @@
   .select-field { @apply inline-flex max-w-full items-center gap-2 text-xs text-muted; }
   .select-field svg { @apply size-4; }
   .select-field select { @apply h-9 min-w-0 bg-transparent text-sm font-medium text-ink; }
+  .report-tabs { @apply flex gap-2 border-b border-line px-4 sm:gap-6 sm:px-5; }
+  .report-tabs button { @apply min-h-11 border-b-2 border-transparent py-2 text-sm font-medium text-muted hover:text-accent max-sm:flex-1; }
+  .report-tabs button[aria-selected=true] { @apply border-uc font-bold text-accent; }
   .appointment-groups { @apply flex flex-wrap items-stretch gap-x-5 self-stretch; }
   .appointment-groups button { @apply flex min-h-11 items-center gap-2 border-b-2 border-transparent pb-2 text-sm font-medium text-muted hover:text-accent; }
   .slot-star {
@@ -175,13 +178,9 @@
   .callout { @apply rounded-xl bg-canvas p-3 text-sm; }
   .callout p { @apply mt-1; }
   .date-field { @apply mt-4 grid gap-2 text-sm font-medium; }
-  .offer-list li { @apply flex items-center justify-between gap-2 border-b border-line py-3 text-sm; }
-  .reply { @apply text-xs font-medium text-muted; }
-  .reply.accepted { @apply text-success dark:text-emerald-200; }
-  .reply:is(.rejected,.unavailable) { @apply text-[#ac2424] dark:text-rose-300; }
   .detail-actions { @apply mt-5 grid gap-2; }
   .detail-actions [data-status=cancelada] { @apply order-last; }
-  .time-presets, .reply-actions { @apply mt-4 flex flex-wrap gap-2; }
+  .reply-actions { @apply mt-4 flex flex-wrap gap-2; }
   .reply-actions .btn { @apply grow max-sm:w-full; }
   .feedback:not(:empty) { @apply mt-3 text-sm text-accent; }
 }

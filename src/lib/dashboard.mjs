@@ -1,6 +1,6 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { absenceTime, reference, initialState, earliestAction, respond, routes, stamp, statusLabels, transition, waitingOrder } from './agenda.mjs'
+import { absenceTime, reference, initialState, earliestAction, respond, routes, statusLabels, transition, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -131,24 +131,6 @@ function rememberWorkspace(id) {
   if (!saved[id]) {
     saved[id] = new Date().toLocaleString('es-CL')
     localStorage.setItem(archiveKey, JSON.stringify(saved))
-  }
-}
-
-function renderWorkspaces() {
-  const select = $('history-session')
-  const saved = archives()
-  select.replaceChildren(new Option('Sesión actual', workspace || ''))
-  for (const [id, date] of Object.entries(saved).reverse()) {
-    if (id !== workspace) select.add(new Option(`Sesión del ${date} · ${id.slice(0, 6)}`, id))
-  }
-  if (offline) {
-    const prefix = storageKey + '-archive-'
-    try {
-      for (let index = 0; index < localStorage.length; index++) {
-        const key = localStorage.key(index)
-        if (key.startsWith(prefix)) select.add(new Option('Sesión local · ' + new Date(Number(key.slice(prefix.length))).toLocaleString('es-CL'), key))
-      }
-    } catch { /* El almacenamiento local puede estar deshabilitado. */ }
   }
 }
 
@@ -288,11 +270,10 @@ function renderOffers() {
     if (offerDialog.open) offerDialog.close()
     return
   }
-  const recovery = state.recoveries[id]
-  const finalOffer = recovery.offers.at(-1)
-  const body = `<div class="callout"><strong>Oferta en curso</strong>
-      <p>Oferta a ${esc(finalOffer.paciente_id)} por prioridad ${esc(finalOffer.priority.toLowerCase())} e ingreso el ${asDate(esc(finalOffer.entered))}.</p></div>
-      <ol class="offer-list">${recovery.offers.map((offer) => `<li><span><strong>${esc(offer.paciente_id)}</strong><small>Prioridad ${esc(offer.priority.toLowerCase())}</small></span><span class="reply ${esc(offer.reply)}">${replies[offer.reply]}</span></li>`).join('')}</ol>
+  const finalOffer = state.recoveries[id].offers.at(-1)
+  const body = `<div class="callout" role="status">
+      <strong>Oferta en curso · ${esc(finalOffer.paciente_id)}</strong>
+      <p>Prioridad ${esc(finalOffer.priority.toLowerCase())} · Ingreso ${asDate(esc(finalOffer.entered))}</p></div>
       <label class="date-field">Fecha y hora de respuesta
       <input id="reply-time" required type="datetime-local" value="${esc(finalOffer.at.replace(' ', 'T'))}" min="${esc(finalOffer.at.replace(' ', 'T'))}" max="${esc(appointment.fecha_hora.replace(' ', 'T'))}"></label>
       <div class="reply-actions">${$('reply-buttons').innerHTML}</div>`
@@ -357,7 +338,39 @@ function showOutcome(message, success = false) {
   noticeTimer = setTimeout(() => { notice.hidden = true }, 5000)
 }
 
+const reportTabs = Array.from($('report-view').querySelectorAll('[role="tab"]'))
+
+function selectReportTab(selected) {
+  for (const tab of reportTabs) {
+    const active = tab === selected
+    tab.setAttribute('aria-selected', String(active))
+    tab.tabIndex = active ? 0 : -1
+    $(tab.getAttribute('aria-controls')).hidden = !active
+  }
+  selected.focus()
+}
+
+reportTabs.forEach((tab, index) => {
+  tab.addEventListener('click', () => selectReportTab(tab))
+  tab.addEventListener('keydown', event => {
+    const count = reportTabs.length
+    const target = {
+      ArrowRight: (index + 1) % count,
+      ArrowLeft: (index + count - 1) % count,
+      Home: 0,
+      End: count - 1,
+    }[event.key]
+    if (target === undefined) return
+    event.preventDefault()
+    selectReportTab(reportTabs[target])
+  })
+})
+
 function renderReport() {
+  const specialty = $('reminders-specialty')
+  if (specialty.options.length === 1) {
+    for (const value of view.filters.specialty) specialty.add(new Option(value, value))
+  }
   const recoveries = Object.values(state.recoveries)
   const metrics = [
     ['Liberados', recoveries.filter((row) => row.status !== 'late').length],
@@ -369,19 +382,72 @@ function renderReport() {
   ]
   $('report-metrics').innerHTML = metrics.map(([label, total]) =>
     `<div class="rounded-xl border border-line bg-canvas p-4"><div><p class="text-xs font-medium text-muted">${label}</p><strong class="mt-2 block text-2xl tabular-nums">${total}</strong></div></div>`).join('')
-  const { reminders } = view.report
-  $('reminders').innerHTML = reminders.map((row) => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(row.fecha_hora)}</td><td>${esc(row.especialidad)}</td><td>${row.absences}</td></tr>`).join('')
-    || '<tr><td colspan="4" class="empty">Sin citas pendientes con riesgo registrado.</td></tr>'
-  $('offer-history').innerHTML = offerRows(state)
+  renderReminders()
+  renderHistory()
 }
 
-function offerRows(record) {
-  const offers = Object.entries(record.recoveries).flatMap(([id, row]) => row.offers.map((offer) => [id, offer]))
+const reportPages = { reminders: 0, history: 0 }
+
+function reportPage(name, rows, empty) {
+  const last = Math.max(0, Math.ceil(rows.length / pageSize) - 1)
+  const index = Math.min(reportPages[name], last)
+  reportPages[name] = index
+  renderPagination(name + '-', index, rows.length, empty)
+  return rows.slice(index * pageSize, (index + 1) * pageSize)
+}
+
+function renderReminders() {
+  const patient = normalizePatientCode($('reminders-search').value)
+  const specialty = $('reminders-specialty').value
+  const day = $('reminders-day').value
+  const filtered = view.report.reminders.filter(row =>
+    (!patient || normalizePatientCode(row.paciente_id).includes(patient))
+    && (!specialty || row.especialidad === specialty)
+    && row.fecha_hora.startsWith(day))
+  const rows = reportPage('reminders', filtered, '0 recordatorios')
+  const empty = patient || specialty || day ? 'No hay recordatorios que coincidan con los filtros.' : 'Sin citas pendientes con riesgo registrado.'
+  $('reminders').innerHTML = rows.map(row => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(row.fecha_hora)}</td><td>${esc(row.especialidad)}</td><td>${row.absences}</td></tr>`).join('')
+    || `<tr><td colspan="4" class="empty">${empty}</td></tr>`
+}
+
+const normalizeSearch = value => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
+
+function renderHistory() {
+  const query = normalizeSearch($('history-search').value)
+  const day = $('history-day').value
+  const reply = $('history-reply').value
+  const offers = Object.entries(state.recoveries).flatMap(([id, row]) => row.offers.map(offer => [id, offer]))
+    .filter(([, offer]) => offer.at.startsWith(day) && (!reply || offer.reply === reply))
+    .filter(([id, offer]) => !query || [id, offer.paciente_id, replies[offer.reply]].some(value => normalizeSearch(value).includes(query)))
     .sort((a, b) => b[1].at.localeCompare(a[1].at))
-  return offers.map(([id, row]) =>
+  const rows = reportPage('history', offers, '0 ofertas')
+  const empty = query || day || reply ? 'No hay ofertas que coincidan con los filtros.' : 'Todavía no hay ofertas.'
+  $('offer-history').innerHTML = rows.map(([id, row]) =>
     `<tr><td>${esc(id)}</td><td>${esc(row.paciente_id)}</td><td>${esc(row.at)}</td><td>${replies[row.reply]}</td>
     <td>${esc(row.respondedAt ?? '—')}</td></tr>`).join('')
-    || '<tr><td colspan="5" class="empty">Todavía no hay ofertas.</td></tr>'
+    || `<tr><td colspan="5" class="empty">${empty}</td></tr>`
+}
+
+for (const [reply, label] of Object.entries(replies)) $('history-reply').add(new Option(label, reply))
+
+function clearFilters(name) {
+  for (const field of $(name + '-filters').querySelectorAll('input, select')) field.value = ''
+  if (name === 'agenda') page = 0
+  else if (name === 'waiting') waitingPage = 0
+  else reportPages[name] = 0
+}
+
+for (const [name, draw] of Object.entries({ reminders: renderReminders, history: renderHistory })) {
+  $(name + '-prev').addEventListener('click', () => { reportPages[name]--; draw() })
+  $(name + '-next').addEventListener('click', () => { reportPages[name]++; draw() })
+  $(name + '-filters').addEventListener('input', () => {
+    reportPages[name] = 0
+    if (view) draw()
+  })
+  $(name + '-clear').addEventListener('click', () => {
+    clearFilters(name)
+    if (view) draw()
+  })
 }
 
 function render() {
@@ -390,7 +456,6 @@ function render() {
   updateSlots()
   if (offerDialog.open) renderOffers()
   renderReport()
-  renderWorkspaces()
   renderWaiting()
 }
 
@@ -450,14 +515,11 @@ function renderDetail(feedback = '') {
   const date = row.fecha_hora
   const actions = routes[row.estado] || []
   const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
-  const end = new Date(stamp(date) + row.duracion_min * 60_000).toISOString().slice(0, 16)
   const start = earliestAction(state, row).replace(' ', 'T')
-  const latest = end > start ? end : start
   $('detail').innerHTML = `<div class="detail-body p-6"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
     ${pill(row.estado)}${flags}
     ${actions.length ? `<label class="date-field">Fecha y hora del registro
-      <input id="action-time" required type="datetime-local" value="${start}" min="${start}"></label>
-      <div class="time-presets">${actionButton('time', { 'data-time': start }, 'Hora mínima')}${actionButton('time', { 'data-time': latest })}</div>` : ''}
+      <input id="action-time" required type="datetime-local" value="${start}" min="${start}"></label>` : ''}
     ${actions.length ? `<div class="detail-actions">${actions.map(status => actionButton(status)).join('')}</div>` : ''}
     <p class="feedback" role="status">${esc(feedback)}</p></div>`
   updateAbsenceAction()
@@ -507,6 +569,14 @@ $('next-day').addEventListener('click', () => {
 })
 $('today').addEventListener('click', () => showDay(today))
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
+$('agenda-clear').addEventListener('click', () => {
+  clearFilters('agenda')
+  refresh()
+})
+$('waiting-clear').addEventListener('click', () => {
+  clearFilters('waiting')
+  renderWaiting()
+})
 $('next').addEventListener('click', () => { page++; refresh() })
 $('prev').addEventListener('click', () => { page--; refresh() })
 $('waiting-next').addEventListener('click', () => { waitingPage++; renderWaiting() })
@@ -520,7 +590,6 @@ $('waiting-search').addEventListener('input', filterWaiting)
 function selectProfile() {
   const isManager = $('profile').value === 'jefa'
   $('area').textContent = isManager ? 'Jefatura' : 'Admisión'
-  $('reset-demo').hidden = isManager
   for (const button of document.querySelectorAll('[data-view]')) {
     button.hidden = (button.dataset.view === 'report') !== isManager
   }
@@ -534,7 +603,7 @@ $('reset-demo').addEventListener('click', async () => {
   const cancelButton = $('btn-cancel').content.firstElementChild
   const { isConfirmed } = await Swal.fire({
     title: '¿Reiniciar la demo?',
-    text: 'La agenda volverá a su estado inicial. La jefa podrá consultar las ofertas anteriores en su panel.',
+    text: 'Se iniciará una nueva sesión con la agenda original. Las ofertas actuales dejarán de aparecer en el historial y se limpiarán los filtros.',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     showCancelButton: true,
     cancelButtonText: cancelButton.innerHTML,
@@ -564,12 +633,8 @@ $('reset-demo').addEventListener('click', async () => {
   state = initialState(data)
   appointmentGroup = 'scheduled'
   setDay()
-  $('patient-search').value = ''
-  $('waiting-search').value = ''
-  page = 0
-  waitingPage = 0
-  for (const [id, value] of Object.entries({ specialty: '', professional: '', box: '', center: '' })) $(id).value = value
-  selectView('agenda')
+  for (const name of ['agenda', 'waiting', 'history', 'reminders']) clearFilters(name)
+  selectProfile()
   save()
   refresh()
   announce('Demo reiniciada.')
@@ -600,7 +665,7 @@ $('detail').addEventListener('click', async (event) => {
   const at = status === 'no_asistio' ? absenceTime(row, selected) : selected
   if (status === 'no_asistio' && at <= row.fecha_hora) {
     $('detail').querySelector('.feedback').textContent =
-      `La cita comienza el ${asDate(row.fecha_hora)} a las ${row.fecha_hora.slice(11)}. Selecciona una hora posterior o pulsa «Al terminar la cita».`
+      `La cita comienza el ${asDate(row.fecha_hora)} a las ${row.fecha_hora.slice(11)}. Selecciona una hora posterior al inicio de la cita.`
     return
   }
   const changed = await perform({ action: 'transition', id: row.cita_id, status, at }, trigger)
@@ -622,36 +687,6 @@ $('detail').addEventListener('click', async (event) => {
     return
   }
   renderDetail('Cita actualizada.')
-})
-$('detail').addEventListener('click', (event) => {
-  const time = event.target.closest('[data-time]')?.dataset.time
-  if (time) {
-    $('action-time').value = time
-    updateAbsenceAction()
-  }
-})
-$('history-session').addEventListener('change', async (event) => {
-  const select = event.target
-  const selected = select.value
-  const history = $('offer-history')
-  if (!selected || selected === workspace) {
-    history.innerHTML = offerRows(state)
-    return
-  }
-  history.innerHTML = '<tr><td colspan="5" class="empty">Cargando ofertas…</td></tr>'
-  try {
-    let archived
-    if (offline) {
-      archived = JSON.parse(localStorage.getItem(selected))
-    } else {
-      const response = await fetch('/api/agenda?workspace=' + encodeURIComponent(selected))
-      if (!response.ok) throw new Error()
-      archived = (await response.json()).state
-    }
-    if (select.value === selected) history.innerHTML = offerRows(archived)
-  } catch {
-    if (select.value === selected) history.innerHTML = '<tr><td colspan="5" class="empty">No se pudo cargar el historial de esta sesión.</td></tr>'
-  }
 })
 $('offers').addEventListener('click', async (event) => {
   const trigger = event.target.closest('[data-reply]')
