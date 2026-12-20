@@ -1,0 +1,189 @@
+import { sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import type { Database, Transaction } from '../db/connection.ts'
+import type { ResourceQuery } from '../../src/lib/agenda-query.ts'
+import { pagination } from '../../src/lib/agenda-query.ts'
+import { absenceWindowStart, reference, simulatedTime } from '../../src/lib/agenda.ts'
+import { templateId } from '../db/rows.ts'
+
+const dateTime = (value: SQL) => sql`to_char(${value}, 'YYYY-MM-DD HH24:MI')`
+const precise = (value: SQL, seconds: SQL) =>
+  sql`to_char(${value}, case when ${seconds} then 'YYYY-MM-DD HH24:MI:SS' else 'YYYY-MM-DD HH24:MI' end)`
+
+function dates(column: SQL, q: ResourceQuery) {
+  return sql`${q.desde ? sql`and ${column} >= ${q.desde}::date` : sql.empty()}
+    ${q.hasta ? sql`and ${column} < ${q.hasta}::date + 1` : sql.empty()}`
+}
+
+function patient(column: SQL, q: ResourceQuery) {
+  return q.patient ? sql`and strpos(regexp_replace(upper(${column}), '[-[:space:]]', '', 'g'), ${q.patient}) > 0` : sql.empty()
+}
+
+function schedule(key: string, q: ResourceQuery) {
+  return sql`from appointments a join specialties s on s.code = a.specialty_code
+    where a.session_id = ${key} ${dates(sql`a.starts_at`, q)} ${patient(sql`a.patient_id`, q)}
+    ${q.center ? sql`and a.center_id = ${q.center}` : sql.empty()}
+    ${q.specialty ? sql`and s.name = ${q.specialty}` : sql.empty()}
+    ${q.professional ? sql`and a.professional_id = ${q.professional}` : sql.empty()}
+    ${q.box ? sql`and a.box = ${q.box}` : sql.empty()}`
+}
+
+// Los parámetros del usuario se enlazan como valores. Solo se interpolan fragmentos SQL internos.
+async function page(tx: Transaction, q: ResourceQuery, fields: SQL, source: SQL, order: SQL, total?: number) {
+  const count = total ?? Number((await tx.execute(sql`select count(*) as total ${source}`)).rows[0].total)
+  const info = pagination(count, q)
+  const items = count ? (await tx.execute(sql`select ${fields} ${source} order by ${order}
+    limit ${info.limit} offset ${(info.page - 1) * info.limit}`)).rows : []
+  return { items, pagination: info }
+}
+
+const groups = {
+  scheduled: sql`a.status = 'agendada'`,
+  confirmed: sql`a.status in ('confirmada', 'llego')`,
+  history: sql`a.status in ('atendida', 'cancelada', 'no_asistio')`,
+}
+
+const attendance = sql`select patient_id, count(*)::int as absences from attendance_history
+  where status = 'no_asistio' and day between ${absenceWindowStart()} and ${reference.slice(0, 10)}
+  group by patient_id`
+
+const appointmentFields = sql`a.id as cita_id, ${dateTime(sql`a.starts_at`)} as fecha_hora,
+  a.duration_minutes as duracion_min, a.professional_id as profesional_id, a.box,
+  s.name as especialidad, a.specialty_code as especialidad_codigo, a.consultation_type as tipo_consulta_codigo,
+  a.patient_id as paciente_id, (select identifier_type from patients where id = a.patient_id) as tipo_identificador,
+  a.status as estado, a.center_id as centro_id,
+  exists (select 1 from (${attendance}) h where h.patient_id = a.patient_id and h.absences >= 2) as risk`
+
+async function agendaPage(tx: Transaction, key: string, q: ResourceQuery) {
+  const source = schedule(key, q)
+  const [counts] = (await tx.execute<Record<keyof typeof groups, number>>(sql`select
+    count(*) filter (where ${groups.scheduled})::int as scheduled,
+    count(*) filter (where ${groups.confirmed})::int as confirmed,
+    count(*) filter (where ${groups.history})::int as history ${source}`)).rows
+  const order = q.group === 'history' ? sql`a.starts_at desc, a.id desc` : sql`a.starts_at, a.id`
+  const result = await page(tx, q, appointmentFields, sql`${source} and ${groups[q.group]}`, order, counts[q.group])
+  return { items: result.items, pagination: { ...result.pagination, counts } }
+}
+
+async function waitingPage(tx: Transaction, key: string, q: ResourceQuery) {
+  let eligible = sql.empty()
+  if (q.resource === 'candidates') {
+    const [slot] = (await tx.execute<{ center_id: string, specialty_code: string, starts_at: string, duration_minutes: number }>(
+      sql`select a.center_id, a.specialty_code, a.starts_at::text, a.duration_minutes
+        from appointments a join recoveries r on r.session_id = a.session_id and r.appointment_id = a.id
+        where a.session_id = ${key} and a.id = ${q.id} and r.status = 'open'`)).rows
+    if (!slot) return 'missingSlot' as const
+    // R3 y R6. Excluir ofertas previas del cupo y cualquier cita solapada del paciente.
+    const overlap = sql`a.starts_at < ${slot.starts_at}::timestamp + make_interval(mins => ${slot.duration_minutes})
+      and a.starts_at + make_interval(mins => a.duration_minutes) > ${slot.starts_at}::timestamp`
+    eligible = sql`and w.center_id = ${slot.center_id} and w.specialty_code = ${slot.specialty_code}
+      and not exists (select 1 from offers o where o.session_id = w.session_id
+        and o.appointment_id = ${q.id} and o.patient_id = w.patient_id)
+      and not exists (select 1 from appointments a where a.session_id = w.session_id
+        and a.patient_id = w.patient_id and a.status not in ('cancelada', 'no_asistio')
+        and ${overlap})
+      and not exists (select 1 from offers o join appointments a
+        on a.session_id = o.session_id and a.id = o.appointment_id
+        where o.session_id = w.session_id and o.patient_id = w.patient_id and o.reply = 'pending'
+        and ${overlap})`
+  }
+  return page(tx, q, sql`w.patient_id as paciente_id, p.identifier_type as tipo_identificador,
+    w.center_id as centro_id, s.name as especialidad, w.specialty_code as especialidad_codigo,
+    w.priority as prioridad, w.entered::text as fecha_ingreso`,
+  sql`from waiting_list w join patients p on p.id = w.patient_id join specialties s on s.code = w.specialty_code
+    where w.session_id = ${key} ${eligible} ${patient(sql`w.patient_id`, q)}
+    ${q.center ? sql`and w.center_id = ${q.center}` : sql.empty()}
+    ${q.specialty ? sql`and s.name = ${q.specialty}` : sql.empty()}
+    ${q.priority ? sql`and w.priority = ${q.priority}` : sql.empty()}`,
+  sql`w.priority, w.entered, w.patient_id, w.center_id, w.specialty_code`)
+}
+
+async function project(tx: Transaction, key: string, q: ResourceQuery) {
+  switch (q.resource) {
+    case 'appointments':
+      return agendaPage(tx, key, q)
+    case 'appointment':
+      return (await tx.execute(sql`select ${appointmentFields} ${schedule(key, q)} and a.id = ${q.id}`)).rows[0] ?? 'missingAppointment' as const
+    case 'events': {
+      const found = await tx.execute(sql`select 1 from appointments where session_id = ${key} and id = ${q.id}`)
+      if (!found.rowCount) return 'missingAppointment' as const
+      return page(tx, q, sql`appointment_id as appointment, ${precise(sql`at`, sql`with_seconds`)} as at, label, detail, actor`,
+        sql`from appointment_events where session_id = ${key} and appointment_id = ${q.id}`, sql`id desc`)
+    }
+    case 'waiting':
+    case 'candidates':
+      return waitingPage(tx, key, q)
+    case 'slots':
+      return page(tx, q, sql`a.id as cita_id, ${dateTime(sql`a.starts_at`)} as fecha_hora, s.name as especialidad,
+        a.box, a.professional_id as profesional_id, a.duration_minutes as duracion_min, a.center_id as centro_id`,
+        sql`${schedule(key, q)} and exists (select 1 from recoveries r where r.session_id = a.session_id
+          and r.appointment_id = a.id and r.status = 'open')`, sql`a.starts_at, a.id`)
+    case 'offers': {
+      const result = await page(tx, q, sql`appointment_id || ':' || patient_id as id, appointment_id as cita_id,
+        patient_id as paciente_id, priority, entered::text, ${precise(sql`o.at`, sql`with_seconds`)} as at, actor, reply,
+        ${precise(sql`responded_at`, sql`response_with_seconds`)} as "respondedAt", answered_by as "answeredBy"`,
+        sql`from offers o where session_id = ${key} ${dates(sql`o.at`, q)} ${patient(sql`patient_id`, q)}
+          ${q.appointment ? sql`and appointment_id = ${q.appointment}` : sql.empty()}
+          ${q.reply ? sql`and reply = ${q.reply}` : sql.empty()}`, sql`o.at desc, appointment_id, patient_id`)
+      for (const row of result.items) {
+        if (!row.respondedAt) delete row.respondedAt
+        if (!row.answeredBy) delete row.answeredBy
+      }
+      return result
+    }
+    case 'metrics':
+      return (await tx.execute(sql`select count(*) filter (where status <> 'late')::int as released,
+        count(*) filter (where status = 'assigned')::int as assigned,
+        count(*) filter (where status = 'late')::int as late,
+        count(*) filter (where status = 'exhausted')::int as exhausted,
+        (select count(*)::int from appointments where session_id = ${templateId} and status = 'cancelada') as previous,
+        (select count(*)::int from appointments where session_id = ${key} and status = 'no_asistio') as missed
+        from recoveries where session_id = ${key}`)).rows[0]
+    case 'reminders':
+      return page(tx, q, sql`a.patient_id as paciente_id, ${dateTime(sql`a.starts_at`)} as fecha_hora,
+        s.name as especialidad, h.absences`,
+        sql`from appointments a join specialties s on s.code = a.specialty_code
+          join (${attendance}) h on h.patient_id = a.patient_id
+          where a.session_id = ${key} and a.status in ('agendada', 'confirmada') and a.starts_at >= ${reference}
+          and h.absences >= 2 ${dates(sql`a.starts_at`, q)} ${patient(sql`a.patient_id`, q)}
+          ${q.specialty ? sql`and s.name = ${q.specialty}` : sql.empty()}`,
+        sql`h.absences desc, a.starts_at, a.position`)
+    case 'centers':
+      return page(tx, q, sql`id as centro_id, name as nombre, deis_code as codigo_deis,
+        region_code as region_codigo, commune_code as comuna_codigo`, sql`from centers`, sql`id`)
+    case 'boxes':
+      return page(tx, q, sql`center_id as centro_id, code as box`,
+        sql`from boxes ${q.center ? sql`where center_id = ${q.center}` : sql.empty()}`, sql`center_id, code`)
+    case 'professionals':
+      return page(tx, q, sql`id as profesional_id`, sql`from professionals`, sql`id`)
+    case 'specialties':
+      return page(tx, q, sql`code as especialidad_codigo, name as especialidad`, sql`from specialties`, sql`code`)
+  }
+}
+
+// Una misma instantánea para el reloj, el total y las filas, incluso ante escrituras simultáneas.
+export function postgresResource(db: Database, workspace: string | null, q: ResourceQuery, now: number) {
+  const key = workspace ?? templateId
+  return db.transaction(async tx => {
+    const [row] = (await tx.execute<{
+      version: number, at: string | null, started: string, day: string, deadline: string | null
+    }>(sql`select s.version, ${dateTime(sql`c.at`)} as at, c.started_at_ms as started, c.day::text,
+      case when c.at is not null or ${q.resource === 'clock'} then (
+        select ${dateTime(sql`min(case when r.status = 'open' then a.starts_at
+          else a.starts_at + make_interval(mins => a.duration_minutes) end)`)}
+        from appointments a left join recoveries r on r.session_id = a.session_id and r.appointment_id = a.id
+        where a.session_id = s.id and (a.status in ('agendada', 'confirmada') or r.status = 'open')
+      ) end as deadline
+      from sessions s left join simulation_clocks c on c.session_id = s.id where s.id = ${key}`)).rows
+    if (!row) return null
+    const clock = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
+    const simulatedAt = simulatedTime(clock, now)
+    if (clock && (clock.day !== simulatedAt.slice(0, 10) || (row.deadline && row.deadline <= simulatedAt))) {
+      return 'expired' as const
+    }
+    const meta = { version: row.version, serverNow: now }
+    const data = q.resource === 'clock' ? { clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }
+      : q.resource === 'session' ? { workspace, ...meta } : await project(tx, key, q)
+    return { data, meta }
+  }, { isolationLevel: 'repeatable read', accessMode: 'read only' })
+}

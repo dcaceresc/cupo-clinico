@@ -6,8 +6,232 @@
     "description": "Agenda ambulatoria y reasignación de cupos con datos ficticios. La fecha de referencia de la demo es 2026-12-16 12:00. Las fechas y horas se envían en hora local simulada."
   },
   "servers": [{ "url": "/", "description": "Servidor de la aplicación" }],
-  "tags": [{ "name": "Agenda" }, { "name": "Sesión" }],
+  "tags": [{ "name": "Agenda" }, { "name": "Sesión" }, { "name": "Consultas" }],
   "paths": {
+    "/api/v1/clock": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getClock",
+        "summary": "Consultar el reloj y el próximo vencimiento",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}],
+        "responses": {
+          "200": {"description": "Consultar el reloj y el próximo vencimiento", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"$ref": "#/components/schemas/ClockView"}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/appointments": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getAppointments",
+        "summary": "Filtrar citas y obtener totales por grupo",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Group"}, {"$ref": "#/components/parameters/V1Desde"}, {"$ref": "#/components/parameters/V1Hasta"}, {"$ref": "#/components/parameters/V1Patient"}, {"$ref": "#/components/parameters/V1Specialty"}, {"$ref": "#/components/parameters/V1Professional"}, {"$ref": "#/components/parameters/V1Box"}, {"$ref": "#/components/parameters/V1Center"}],
+        "responses": {
+          "200": {"description": "Filtrar citas y obtener totales por grupo", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Cita"}}, "pagination": {"$ref": "#/components/schemas/AppointmentPageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getAppointment",
+        "summary": "Consultar una cita con su indicador de riesgo",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Id"}],
+        "responses": {
+          "200": {"description": "Consultar una cita con su indicador de riesgo", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"$ref": "#/components/schemas/Cita"}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/appointments/{id}/events": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getEvents",
+        "summary": "Consultar eventos de una cita del más reciente al más antiguo",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Id"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}],
+        "responses": {
+          "200": {"description": "Consultar eventos de una cita del más reciente al más antiguo", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Evento"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/waiting-list": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getWaitingList",
+        "summary": "Ordenar la espera por prioridad, fecha de ingreso y paciente",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Center"}, {"$ref": "#/components/parameters/V1Specialty"}, {"$ref": "#/components/parameters/V1Patient"}, {"$ref": "#/components/parameters/V1Priority"}],
+        "responses": {
+          "200": {"description": "Ordenar la espera por prioridad, fecha de ingreso y paciente", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/PacienteEnEspera"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/slots": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getSlots",
+        "summary": "Consultar cupos abiertos por fecha",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Desde"}, {"$ref": "#/components/parameters/V1Hasta"}, {"$ref": "#/components/parameters/V1Specialty"}, {"$ref": "#/components/parameters/V1Professional"}, {"$ref": "#/components/parameters/V1Box"}, {"$ref": "#/components/parameters/V1Center"}],
+        "responses": {
+          "200": {"description": "Consultar cupos abiertos por fecha", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Slot"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/slots/{id}/candidates": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getCandidates",
+        "summary": "Listar candidatos elegibles sin repetir ofertas ni cruzar horarios",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Id"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}],
+        "responses": {
+          "200": {"description": "Listar candidatos elegibles sin repetir ofertas ni cruzar horarios", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/PacienteEnEspera"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/offers": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getOffers",
+        "summary": "Consultar ofertas de la más reciente a la más antigua",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Appointment"}, {"$ref": "#/components/parameters/V1Patient"}, {"$ref": "#/components/parameters/V1Reply"}, {"$ref": "#/components/parameters/V1Desde"}, {"$ref": "#/components/parameters/V1Hasta"}],
+        "responses": {
+          "200": {"description": "Consultar ofertas de la más reciente a la más antigua", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/OfferView"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/reports/metrics": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getMetrics",
+        "summary": "Consultar los seis indicadores de jefatura",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}],
+        "responses": {
+          "200": {"description": "Consultar los seis indicadores de jefatura", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"$ref": "#/components/schemas/Metrics"}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/reports/reminders": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getReminders",
+        "summary": "Priorizar recordatorios por inasistencias previas y hora",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Patient"}, {"$ref": "#/components/parameters/V1Specialty"}, {"$ref": "#/components/parameters/V1Desde"}, {"$ref": "#/components/parameters/V1Hasta"}],
+        "responses": {
+          "200": {"description": "Priorizar recordatorios por inasistencias previas y hora", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Reminder"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/catalogs/specialties": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getSpecialties",
+        "summary": "Consultar especialidades",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}],
+        "responses": {
+          "200": {"description": "Consultar especialidades", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Specialty"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/catalogs/professionals": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getProfessionals",
+        "summary": "Consultar profesionales",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}],
+        "responses": {
+          "200": {"description": "Consultar profesionales", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Professional"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/catalogs/centers": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getCenters",
+        "summary": "Consultar centros",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}],
+        "responses": {
+          "200": {"description": "Consultar centros", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Center"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
+    "/api/v1/catalogs/boxes": {
+      "get": {
+        "tags": ["Consultas"], "operationId": "getBoxes",
+        "summary": "Consultar boxes por centro",
+        "parameters": [{"$ref": "#/components/parameters/V1Workspace"}, {"$ref": "#/components/parameters/V1Page"}, {"$ref": "#/components/parameters/V1Limit"}, {"$ref": "#/components/parameters/V1Center"}],
+        "responses": {
+          "200": {"description": "Consultar boxes por centro", "content": {"application/json": {"schema": {"type": "object", "required": ["data", "meta"], "properties": {"data": {"type": "object", "required": ["items", "pagination"], "properties": {"items": {"type": "array", "items": {"$ref": "#/components/schemas/Box"}}, "pagination": {"$ref": "#/components/schemas/PageInfo"}}}, "meta": {"$ref": "#/components/schemas/ReadMetadata"}}}}}},
+          "400": {"$ref": "#/components/responses/V1Error400"},
+          "404": {"$ref": "#/components/responses/V1Error404"},
+          "405": {"$ref": "#/components/responses/V1Error405"},
+          "409": {"$ref": "#/components/responses/V1Error409"},
+          "503": {"$ref": "#/components/responses/V1Error503"},
+          "default": {"$ref": "#/components/responses/V1Errordefault"}
+        }
+      }
+    },
     "/api/v1/session": {
       "get": {
         "tags": ["Sesión"],
@@ -125,15 +349,50 @@
   },
   "components": {
     "parameters": {
+      "V1Desde": {"name": "desde", "in": "query", "description": "Primer día incluido. Omítelo para incluir todas las fechas anteriores.", "schema": {"type": "string", "format": "date"}},
+      "V1Hasta": {"name": "hasta", "in": "query", "description": "Último día incluido. Omítelo para incluir todas las fechas posteriores.", "schema": {"type": "string", "format": "date"}},
+      "V1Group": {"name": "group", "in": "query", "schema": {"type": "string", "enum": ["scheduled", "confirmed", "history"], "default": "scheduled"}},
+      "V1Page": {"name": "page", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 1}, "description": "Página desde 1. Si supera el total se devuelve la última página."},
+      "V1Limit": {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}},
+      "V1Patient": {"name": "patient", "in": "query", "description": "Código completo o parcial, sin distinguir mayúsculas, espacios ni guiones.", "schema": {"type": "string"}},
+      "V1Specialty": {"name": "specialty", "in": "query", "schema": {"type": "string"}, "description": "Nombre exacto de la especialidad."},
+      "V1Professional": {"name": "professional", "in": "query", "schema": {"type": "string"}},
+      "V1Box": {"name": "box", "in": "query", "schema": {"type": "string"}},
+      "V1Workspace": {"name": "workspace", "in": "query", "description": "UUID v4 en minúsculas. Si se envía, debe tener un único valor.", "schema": {"type": "string", "format": "uuid"}},
+      "V1Id": {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,80}$"}, "example": "CIT-0068"},
+      "V1Priority": {"in": "query", "name": "priority", "description": "Prioridad clínica", "schema": {"$ref": "#/components/schemas/Prioridad"}},
+      "V1Reply": {"in": "query", "name": "reply", "description": "Respuesta de la oferta", "schema": {"type": "string", "enum": ["pending", "accepted", "rejected", "unanswered", "unavailable"]}},
+      "V1Center": {"in": "query", "name": "center", "description": "Código de centro", "schema": {"type": "string"}},
+      "V1Appointment": {"in": "query", "name": "appointment", "description": "Código de cita", "schema": {"type": "string"}},
+
       "Workspace": { "name": "workspace", "in": "query", "description": "UUID v4 de una sesión existente. Déjalo vacío al iniciar una sesión nueva.", "schema": { "type": "string", "format": "uuid" } }
     },
     "responses": {
+      "V1Error400": {"description": "Parámetros inválidos o repetidos", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
+      "V1Error404": {"description": "Sesión, cita o cupo inexistente", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
+      "V1Error405": {"description": "Método no permitido", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
+      "V1Error409": {"description": "Cambios simultáneos", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
+      "V1Error503": {"description": "Almacenamiento no disponible", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
+      "V1Errordefault": {"description": "Error de la API", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/ApiError"}}}},
       "Agenda": {
         "description": "Página de citas, lista de espera e historial",
         "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Sesion" } } }
       }
     },
     "schemas": {
+      "ReadMetadata": {"type": "object", "required": ["version", "serverNow"], "properties": {"version": {"type": "integer", "minimum": 0}, "serverNow": {"type": "integer", "minimum": 0, "description": "Tiempo Unix del servidor en milisegundos."}}},
+      "PageInfo": {"type": "object", "required": ["page", "limit", "total"], "properties": {"page": {"type": "integer", "minimum": 1}, "limit": {"type": "integer", "minimum": 1, "maximum": 100}, "total": {"type": "integer", "minimum": 0}}},
+      "AppointmentPageInfo": {"allOf": [{"$ref": "#/components/schemas/PageInfo"}, {"type": "object", "required": ["counts"], "properties": {"counts": {"type": "object", "required": ["scheduled", "confirmed", "history"], "properties": {"scheduled": {"type": "integer", "minimum": 0}, "confirmed": {"type": "integer", "minimum": 0}, "history": {"type": "integer", "minimum": 0}}}}}]},
+      "ClockView": {"type": "object", "required": ["clock", "simulatedAt", "nextCloseAt"], "properties": {"clock": {"anyOf": [{"type": "object", "properties": {"at": {"$ref": "#/components/schemas/HoraSimulada"}, "startedAt": {"type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix."}, "day": {"type": "string", "format": "date", "description": "Último día procesado."}}}, {"type": "null"}]}, "simulatedAt": {"$ref": "#/components/schemas/HoraSimulada"}, "nextCloseAt": {"anyOf": [{"$ref": "#/components/schemas/HoraSimulada"}, {"type": "null"}], "description": "Próximo cierre de cita o vencimiento de cupo."}}},
+      "Slot": {"type": "object", "required": ["cita_id", "fecha_hora", "especialidad", "box", "profesional_id", "duracion_min", "centro_id"], "properties": {"cita_id": {"type": "string"}, "fecha_hora": {"$ref": "#/components/schemas/HoraSimulada"}, "especialidad": {"type": "string"}, "box": {"type": "string"}, "profesional_id": {"type": "string"}, "duracion_min": {"type": "integer", "minimum": 0}, "centro_id": {"type": "string"}}},
+      "OfferView": {"allOf": [{"$ref": "#/components/schemas/Oferta"}, {"type": "object", "required": ["id", "cita_id"], "properties": {"id": {"type": "string", "description": "Identificador de cita y paciente separados por dos puntos."}, "cita_id": {"type": "string"}}}]},
+      "Metrics": {"type": "object", "required": ["released", "assigned", "late", "exhausted", "previous", "missed"], "properties": {"released": {"type": "integer", "minimum": 0}, "assigned": {"type": "integer", "minimum": 0}, "late": {"type": "integer", "minimum": 0}, "exhausted": {"type": "integer", "minimum": 0}, "previous": {"type": "integer", "minimum": 0}, "missed": {"type": "integer", "minimum": 0}}},
+      "Reminder": {"type": "object", "required": ["paciente_id", "fecha_hora", "especialidad", "absences"], "properties": {"paciente_id": {"type": "string"}, "fecha_hora": {"$ref": "#/components/schemas/HoraSimulada"}, "especialidad": {"type": "string"}, "absences": {"type": "integer", "minimum": 0}}},
+      "Specialty": {"type": "object", "required": ["especialidad_codigo", "especialidad"], "properties": {"especialidad_codigo": {"type": "string"}, "especialidad": {"type": "string"}}},
+      "Professional": {"type": "object", "required": ["profesional_id"], "properties": {"profesional_id": {"type": "string"}}},
+      "Center": {"type": "object", "required": ["centro_id", "nombre", "codigo_deis", "region_codigo", "comuna_codigo"], "properties": {"centro_id": {"type": "string"}, "nombre": {"type": "string"}, "codigo_deis": {"type": "string"}, "region_codigo": {"type": "string"}, "comuna_codigo": {"type": "string"}}},
+      "Box": {"type": "object", "required": ["centro_id", "box"], "properties": {"centro_id": {"type": "string"}, "box": {"type": "string"}}},
+
       "ApiError": {
         "type": "object", "required": ["error"],
         "properties": { "error": {

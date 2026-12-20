@@ -72,7 +72,7 @@ Los scripts de administración requieren una rama con prefijo `cupo-pr` y compru
 
 Con PostgreSQL activo, las sesiones nuevas se crean allí. Las anteriores permanecen en Redis o archivos y se consultan cuando la sesión falta en PostgreSQL. Cada sesión se escribe en un único almacén. Un fallo de PostgreSQL devuelve un error de disponibilidad. Para volver a crear sesiones en el almacén anterior, mantenlo configurado y activa `CUPO_ROLLBACK=true` junto con PostgreSQL. Así las sesiones existentes siguen disponibles. Cambiar a `CUPO_STORAGE=legacy` oculta las sesiones de PostgreSQL y el navegador puede descartar su identificador al recibir un 404.
 
-Las escrituras comprueban la versión y guardan los cambios en una transacción. La API todavía reconstruye la sesión completa para aplicar los filtros en memoria. La separación de consultas por recurso queda para las siguientes fases.
+Las escrituras comprueban la versión y guardan los cambios en una transacción. La interfaz actual conserva `/api/agenda` y sus filtros en memoria. Las rutas v1 de consulta usan proyecciones SQL al seleccionar PostgreSQL.
 
 `pnpm db:prune` y `pnpm neon:prune` cuentan las sesiones con más de 30 días desde su última escritura, excluida la plantilla. Solo al añadir `--apply` se eliminan esas sesiones y sus registros asociados. La limpieza es manual.
 
@@ -126,12 +126,12 @@ Ejecuta `node scripts/benchmark-waiting.ts`. El programa genera 5.000 candidatos
 
 La prioridad clínica y el desempate se mantienen. Para cada cupo se construye un conjunto de pacientes ya contactados u ocupados, se recorre la lista una vez y se ordenan los elegibles. Con A citas, F ofertas previas, N personas y K elegibles, el coste esperado es `O(A + F + N + K log K)` y el espacio adicional es `O(A + F + K)`.
 
-El almacenamiento actual lee la sesión completa. Para crecer, indexaría las solicitudes por centro, especialidad, prioridad, fecha de ingreso y paciente, y las citas por paciente e intervalo. Consultaría el primer candidato compatible y volvería a verificar paciente y box en la transacción de confirmación.
+La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL y recorre 50 páginas de 100 entradas. Contrasta la secuencia completa con un orden independiente por prioridad, antigüedad y código de paciente. Cada prueba elimina sus propios datos al terminar.
 
 ## Stack y decisiones
 
 - Astro, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
-- La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada sin reloj activo mientras su contenido siga igual. La interfaz solicita siete citas por página. La lista de espera se pagina en el navegador en grupos de siete pacientes después de filtrar por centro y código de paciente y ordenar por prioridad y antigüedad. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. El almacenamiento de la demo todavía lee el JSON completo de cada sesión guardada. Para producción convendría consultar por centro y fecha con un índice de base de datos.
+- La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada sin reloj activo mientras su contenido siga igual. La interfaz solicita siete citas por página. La lista de espera se pagina en el navegador en grupos de siete pacientes después de filtrar por centro y código de paciente y ordenar por prioridad y antigüedad. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. Los archivos y Redis leen el JSON completo de la sesión guardada.
 - Las transiciones siguen el flujo del enunciado. La demo permite marcar una inasistencia desde el minuto siguiente al inicio hasta antes del término y guarda el minuto del registro manual. Solo se puede confirmar una cita antes de que termine. Una cancelación puede generar una oferta desde los 60 minutos de anticipación.
 - Las ofertas se ordenan por prioridad e ingreso. Si hay empate exacto, se usa el identificador. Las citas de reemplazo conservan profesional, box, código de especialidad, código de consulta y horario. La aceptación valida de nuevo disponibilidad del paciente y el box, incluidos tramos que se superponen.
 - Se conserva la cita cancelada y se crea otra al reasignar. El registro de ofertas guarda el momento de contacto y de respuesta con el perfil Secretaria. La API carece de operaciones para borrar ofertas. Si dos clientes intentan guardar sobre la misma versión de la sesión, una operación recibe un conflicto y actualiza su agenda.
@@ -142,7 +142,22 @@ El almacenamiento actual lee la sesión completa. Para crecer, indexaría las so
 
 Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. La interfaz conserva `/api/agenda`. Puedes consultar `GET /api/v1/session` en Scalar en `/docs/` o pasando el mismo `workspace` que devuelve la primera escritura en la API anterior.
 
-Sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. La ruta devuelve solo metadatos, aunque el repositorio todavía lee el estado de la sesión completa.
+Sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, las reglas de la agenda procesan la sesión completa y se vuelve a leer la proyección en una transacción nueva.
+
+Las otras consultas GET devuelven `data` junto a `meta.version` y `meta.serverNow`. Las colecciones contienen `data.items` y `data.pagination` con `total`, `page` y `limit`. La primera página es 1. El tamaño predeterminado es 20 y el máximo 100. Una página superior a la última devuelve la última disponible. Cada consulta de PostgreSQL usa la misma instantánea para la versión, el recuento y las filas.
+
+| Ruta bajo `/api/v1/` | Datos |
+| --- | --- |
+| `clock` | Reloj, hora simulada y próximo vencimiento de cita o cupo |
+| `appointments` | Citas por grupo, fechas, centro, paciente, especialidad, profesional y box. Incluye los totales por grupo |
+| `appointments/{id}` y `appointments/{id}/events` | Detalle con riesgo e historial independiente |
+| `waiting-list` | Espera por centro, especialidad, prioridad y paciente |
+| `slots` y `slots/{id}/candidates` | Cupos abiertos y candidatos elegibles en orden de asignación |
+| `offers` | Ofertas por cita, paciente, fechas y respuesta |
+| `reports/metrics` y `reports/reminders` | Indicadores y recordatorios priorizados |
+| `catalogs/specialties`, `catalogs/professionals`, `catalogs/centers` y `catalogs/boxes` | Catálogos paginados |
+
+Por ejemplo, abre `/api/v1/appointments?desde=2026-12-17&hasta=2026-12-17&group=confirmed&limit=7` o `/api/v1/waiting-list?center=CEN-01&priority=Alta&page=1&limit=7`. Los parámetros son específicos de cada ruta y se documentan en Scalar. Omite los filtros vacíos.
 
 El middleware valida con Zod que el identificador sea un único UUID v4 en minúsculas. La API v1 devuelve `data` en caso de éxito y `error.code` junto con `error.message` en caso de error. Las respuestas usan `Cache-Control: no-store`. La ruta anterior conserva su formato.
 

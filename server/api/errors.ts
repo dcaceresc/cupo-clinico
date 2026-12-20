@@ -1,4 +1,6 @@
 export const errors = {
+  missingAppointment: [404, 'Cita inexistente.'],
+  missingSlot: [404, 'Cupo no disponible.'],
   notFound: [404, 'Ruta de API inexistente.'],
   internal: [500, 'No se pudo completar la solicitud.'],
   invalidQuery: [400, 'Revisa las fechas, el grupo y la paginación.'],

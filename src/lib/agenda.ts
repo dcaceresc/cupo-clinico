@@ -38,8 +38,10 @@ export function candidates(state: AgendaState, appointment: Appointment, offers:
   ).sort(waitingOrder)
 }
 
+export const absenceWindowStart = (at = reference) => new Date(stamp(at) - 90 * 24 * 60 * minute).toISOString().slice(0, 10)
+
 export function absenceCounts(history: History, at = reference) {
-  const start = new Date(stamp(at) - 90 * 24 * 60 * minute).toISOString().slice(0, 10)
+  const start = absenceWindowStart(at)
   const counts = new Map<string, number>()
   for (const { paciente_id, estado_final, fecha } of history) {
     if (estado_final === 'no_asistio' && fecha >= start && fecha <= at.slice(0, 10))
@@ -74,14 +76,18 @@ export function earliestAction(state: AgendaState, appointment: Appointment) {
     event.appointment === id && event.at > latest ? event.at : latest, minimum)
 }
 
-function offerNext(state: AgendaState, appointment: Appointment, recovery: Recovery, at: string) {
+export function availableCandidates(state: AgendaState, appointment: Appointment, recovery: Recovery) {
   const reserved = new Set<string>()
   for (const other of state.agenda) {
     const pending = state.recoveries[other.cita_id]?.offers.at(-1)
     if (pending?.reply === 'pending' && overlaps(other, appointment))
       reserved.add(pending.paciente_id)
   }
-  const next = candidates(state, appointment, recovery.offers).find(person => !reserved.has(person.paciente_id))
+  return candidates(state, appointment, recovery.offers).filter(person => !reserved.has(person.paciente_id))
+}
+
+function offerNext(state: AgendaState, appointment: Appointment, recovery: Recovery, at: string) {
+  const next = availableCandidates(state, appointment, recovery)[0]
   if (!next || stamp(at) >= stamp(appointment.fecha_hora)) {
     recovery.status = 'exhausted'
     event(state, appointment, at, 'Cupo sin reasignar', next ? 'La hora de la cita ya llegó.' : 'No quedan pacientes elegibles.')

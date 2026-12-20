@@ -90,11 +90,50 @@ export function agendaReader(data: DemoData) {
       const appointment = id && state.agenda.find(row => row.cita_id === id)
       const matches = groups[group]
       const total = matches.length
-      const page = Math.min(filtersQuery.page, Math.max(1, Math.ceil(total / limit)))
+      const page = pagination(total, filtersQuery).page
       const start = (page - 1) * limit
       return { state: { ...state, agenda: matches.slice(start, start + limit).map(withRisk) },
         pagination: { desde, hasta, group, page, limit, counts, total }, filters, report, slots, nextCloseAt,
         appointment: appointment && withRisk(appointment) }
     }
   }
+}
+
+// Los recursos v1 comparten los límites y la normalización con la agenda original.
+export const resourceFilters = {
+  session: [],
+  clock: [],
+  appointments: ['page', 'limit', 'group', 'desde', 'hasta', 'patient', 'specialty', 'professional', 'box', 'center'],
+  appointment: [],
+  events: ['page', 'limit'],
+  waiting: ['page', 'limit', 'center', 'specialty', 'patient', 'priority'],
+  slots: ['page', 'limit', 'desde', 'hasta', 'specialty', 'professional', 'box', 'center'],
+  candidates: ['page', 'limit'],
+  offers: ['page', 'limit', 'appointment', 'patient', 'reply', 'desde', 'hasta'],
+  metrics: [],
+  reminders: ['page', 'limit', 'patient', 'specialty', 'desde', 'hasta'],
+  specialties: ['page', 'limit'],
+  professionals: ['page', 'limit'],
+  centers: ['page', 'limit'],
+  boxes: ['page', 'limit', 'center'],
+} as const
+
+export type Resource = keyof typeof resourceFilters
+export type ResourceQuery = Query & {
+  resource: Resource
+  id: string
+  center?: string
+  priority?: string
+  reply?: string
+  appointment?: string
+}
+
+export function pagination(total: number, { page, limit }: Pick<Query, 'page' | 'limit'>) {
+  return { total, page: Math.min(page, Math.max(1, Math.ceil(total / limit))), limit }
+}
+
+export function slicePage<T>(rows: T[], query: Query) {
+  const info = pagination(rows.length, query)
+  const start = (info.page - 1) * info.limit
+  return { items: rows.slice(start, start + info.limit), pagination: info }
 }
