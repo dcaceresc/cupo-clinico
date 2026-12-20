@@ -132,7 +132,7 @@ export function pagination(total: number, { page, limit }: Pick<Query, 'page' | 
   return { total, page: Math.min(page, Math.max(1, Math.ceil(total / limit))), limit }
 }
 
-export function slicePage<T>(rows: T[], query: Query) {
+export function slicePage<T>(rows: T[], query: Pick<Query, 'page' | 'limit'>) {
   const info = pagination(rows.length, query)
   const start = (info.page - 1) * info.limit
   return { items: rows.slice(start, start + info.limit), pagination: info }

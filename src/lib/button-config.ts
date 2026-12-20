@@ -1,4 +1,4 @@
-// Solo Astro importa este módulo. El navegador reutiliza las plantillas de botones ya generadas.
+// Configuración compartida por los botones de la interfaz y los diálogos.
 export const buttons = {
   confirmada: { label: 'Confirmar cita', icon: 'calendar-check-outline', variant: 'primary' },
   llego: { label: 'Registrar llegada', icon: 'account-check-outline', variant: 'primary' },

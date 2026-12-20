@@ -1,7 +1,6 @@
 import type { AgendaAction, AgendaState, DemoData } from '../agenda-types.ts'
 import type { AgendaResponse, AgendaResult, AgendaView } from '../agenda-query.ts'
 import { agendaReader, parseQuery } from '../agenda-query.ts'
-import { initialState } from '../agenda.ts'
 import { offlineSession } from '../offline-session.ts'
 import { availableStorage } from './workspace.ts'
 
@@ -18,7 +17,6 @@ type Result =
 export function createAgendaClient(data?: DemoData) {
   const local = data && offlineSession(data, offlineKey, availableStorage(), navigator.locks)
   const snapshot = data && agendaReader(data)
-  const initial = local?.initial ?? initialState({ agenda: [], lista_espera: [] })
 
   async function request(params: URLSearchParams, options: RequestOptions = {}): Promise<Result> {
     const { input, appointment } = options
@@ -48,5 +46,5 @@ export function createAgendaClient(data?: DemoData) {
     return { view: payload, state: payload.state }
   }
 
-  return { initial, request }
+  return { request }
 }

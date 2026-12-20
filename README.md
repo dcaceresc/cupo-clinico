@@ -130,7 +130,7 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 
 ## Stack y decisiones
 
-- Astro, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
+- Astro, React, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
 - La API indexa las citas por día en memoria y reutiliza el índice de la agenda inicial y de la última sesión consultada sin reloj activo mientras su contenido siga igual. La interfaz solicita siete citas por página. La lista de espera se pagina en el navegador en grupos de siete pacientes después de filtrar por centro y código de paciente y ordenar por prioridad y antigüedad. Los indicadores y las ofertas abarcan toda la sesión. La versión sin conexión aplica la misma consulta localmente. Los archivos y Redis leen el JSON completo de la sesión guardada.
 - Las transiciones siguen el flujo del enunciado. La demo permite marcar una inasistencia desde el minuto siguiente al inicio hasta antes del término y guarda el minuto del registro manual. Solo se puede confirmar una cita antes de que termine. Una cancelación puede generar una oferta desde los 60 minutos de anticipación.
 - Las ofertas se ordenan por prioridad e ingreso. Si hay empate exacto, se usa el identificador. Las citas de reemplazo conservan profesional, box, código de especialidad, código de consulta y horario. La aceptación valida de nuevo disponibilidad del paciente y el box, incluidos tramos que se superponen.
@@ -183,7 +183,7 @@ Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repet
 
 ### Recorrido de una operación de agenda
 
-La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o ejecutar la demo autónoma. Los informes de jefatura, la paginación visual y el almacenamiento de la sesión del navegador están en `src/lib/dashboard/`.
+La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o ejecutar la demo autónoma. Astro genera el HTML inicial de `src/components/Dashboard.tsx` y React lo hidrata en el navegador. Los componentes se organizan por vista en `src/components/`. Los hooks de sincronización y paginación están en `src/hooks/`. El controlador de `src/lib/dashboard/` conserva la sesión y descarta respuestas atrasadas. Para la demo local, `scripts/offline.ts` reúne los módulos de React y la aplicación en un solo HTML con Vite.
 
 | Módulo | Responsabilidad |
 | --- | --- |
@@ -206,7 +206,7 @@ La cabecera muestra solo el logotipo de UC CHRISTUS. En modo claro usa azul y mo
 
 ## Botones y acciones
 
-Los componentes `Button`, `IconButton` y `Tooltip` viven en `src/components/ui/`. El catálogo `src/lib/button-config.ts` define el texto, el nombre del icono MDI y la variante de cada acción. Los estilos de ambos temas se mantienen en `src/styles/buttons.css`. La agenda reutiliza plantillas compiladas por Astro al redibujar citas y ofertas.
+Los componentes `Button`, `IconButton`, `Dialog`, `PatientSearch` y `Pagination` viven en `src/components/ui/`. El catálogo `src/lib/button-config.ts` define el texto, el nombre del icono MDI y la variante de cada acción. Los estilos de ambos temas se mantienen en `src/styles/buttons.css`. Las filas de citas y ofertas reutilizan los mismos controles de React.
 
 La paleta sigue las muestras visuales del sistema de diseño UC CHRISTUS compartidas para la demo. Cuando una etiqueta hexadecimal difiere de la muestra, se usa el color observado. Los botones azules y morados cambian a texto oscuro al pasar el cursor. El tema oscuro y los textos de alerta con mayor contraste son adaptaciones de esta demo.
 

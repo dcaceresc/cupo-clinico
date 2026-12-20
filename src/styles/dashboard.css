@@ -2,7 +2,6 @@
 @import "./buttons.css";
 @source "../pages/index.astro";
 @source "../components";
-@source "../lib/dashboard.ts";
 @source "../lib/dashboard";
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
@@ -96,6 +95,7 @@
   }
   .app-header strong { @apply justify-self-center; }
   .institution { @apply h-auto w-[198px] max-w-full justify-self-start; }
+  .institution svg { @apply h-auto w-full; }
   .institution path { @apply dark:fill-white; }
   .profile-controls { @apply flex items-center justify-self-end gap-2; }
   .profile-controls .select-field { @apply shrink-0; }

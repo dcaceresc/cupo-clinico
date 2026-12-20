@@ -1,4 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
+import { fileURLToPath } from 'node:url'
+import { build } from 'vite'
 
 const dist = new URL('../dist/client/', import.meta.url)
 const html = await readFile(new URL('index.html', dist), 'utf8')
@@ -7,8 +9,25 @@ const script = html.match(/<script type="module" src="(\/_astro\/[^"]+\.js)"><\/
 if (!stylesheet || !script) throw new Error('Compiled demo assets were not found.')
 
 const load = (match: RegExpMatchArray) => readFile(new URL(match[1].slice(1), dist), 'utf8')
+// React comparte módulos con el cliente de Astro. Reunirlos para abrir la demo por file://.
+async function bundle(entry: string) {
+  const result = await build({
+    configFile: false,
+    publicDir: false,
+    build: {
+      write: false,
+      lib: { entry: fileURLToPath(new URL(entry.slice(1), dist)), formats: ['iife'], name: 'Dashboard' },
+    },
+  })
+  const generated = Array.isArray(result) ? result[0] : result
+  if (!('output' in generated)) throw new Error('Missing offline output.')
+  const { output } = generated
+  if (output.length !== 1 || output[0].type !== 'chunk') throw new Error('Expected one offline script.')
+  return output[0].code
+}
+
 const [styles, js, font, ofl, mdi] = await Promise.all([
-  load(stylesheet), load(script), readFile(new URL('fonts/montserrat.woff2', dist)),
+  load(stylesheet), bundle(script[1]), readFile(new URL('fonts/montserrat.woff2', dist)),
   readFile(new URL('fonts/OFL.txt', dist), 'utf8'), readFile(new URL('mdi-LICENSE.txt', dist), 'utf8'),
 ])
 const css = styles.replace('/fonts/montserrat.woff2', 'data:font/woff2;base64,' + font.toString('base64'))
