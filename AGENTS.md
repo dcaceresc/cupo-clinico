@@ -10,7 +10,9 @@
 
 - Organiza páginas en `src/pages/`, componentes en `src/components/`, estilos Tailwind en `src/styles/` y recursos en `src/assets/` o `public/`.
 - Centraliza R1–R7 en `src/lib/agenda.ts` para compartir las reglas entre la API y la demo sin conexión. Mantén filtros y paginación en `src/lib/agenda-query.ts`.
-- `api/agenda.ts` expone la API en Vercel. `server/` contiene los controladores y la persistencia.
+- Mantén los cálculos temporales en `src/lib/simulation-time.ts`. El servidor y la demo sin conexión proporcionan el instante a las reglas.
+- `api/agenda.ts` expone la API en Vercel. `server/agenda-api.ts` conecta dependencias y `server/agenda-http.ts` gestiona HTTP. Organiza los servicios en `server/services/` y los repositorios en `server/repositories/`.
+- Mantén el acceso a datos del navegador en `src/lib/dashboard/agenda-client.ts` y los módulos de interfaz en `src/lib/dashboard/`.
 
 ## Desarrollo y validación
 

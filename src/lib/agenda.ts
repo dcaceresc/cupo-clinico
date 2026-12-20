@@ -1,8 +1,8 @@
-import type { AgendaAction, AgendaState, Appointment, Clock, DemoData, History, NextStatus, Offer, Recovery, Reply, Status, WaitingEntry } from './agenda-types.ts'
+import type { AgendaAction, AgendaState, Appointment, DemoData, History, NextStatus, Offer, Recovery, Reply, Status, WaitingEntry } from './agenda-types.ts'
+import { automaticCloseTime, end, firstMinute, lastMinute, manualAbsenceStart, minute, reference, simulatedTime, stamp, validTime } from './simulation-time.ts'
 
-export const reference = '2026-12-16 12:00'
-const firstMinute = '2026-12-16 00:00'
-const lastMinute = '2026-12-18 23:59'
+export { automaticCloseTime, manualAbsenceStart, reference, simulatedTime, stamp } from './simulation-time.ts'
+
 export const priority = { Alta: 0, Media: 1, Baja: 2 }
 const occupiesTime = (row: Appointment) => !['cancelada', 'no_asistio'].includes(row.estado)
 const actor = 'Secretaria'
@@ -17,21 +17,6 @@ export const statusLabels: Record<Status, string> = {
 }
 export const waitingOrder = (a: WaitingEntry, b: WaitingEntry) => priority[a.prioridad] - priority[b.prioridad]
   || a.fecha_ingreso.localeCompare(b.fecha_ingreso) || a.paciente_id.localeCompare(b.paciente_id)
-const minute = 60_000
-// Usar UTC solo para calcular diferencias entre las horas locales de la simulación.
-export const stamp = (value: string) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
-const end = (appointment: Appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
-
-const localTime = (milliseconds: number) => new Date(milliseconds).toISOString().slice(0, 19).replace('T', ' ')
-export const manualAbsenceStart = (row: Appointment) => localTime(stamp(row.fecha_hora) + minute).slice(0, 16)
-
-// El tiempo transcurrido permite recuperar los segundos al recargar o volver de una pestaña suspendida.
-export function simulatedTime(clock: Clock | undefined, now = Date.now()) {
-  if (!clock) return reference + ':00'
-  const elapsed = Math.max(0, now - clock.startedAt)
-  return localTime(Math.min(stamp(clock.at) + elapsed, stamp(lastMinute) + 59_000))
-}
-
 export function initialState(data: Pick<DemoData, 'agenda' | 'lista_espera'>): AgendaState {
   if (!data.agenda.every((row): row is Appointment => Object.hasOwn(statusLabels, row.estado))
     || !data.lista_espera.every((row): row is WaitingEntry => Object.hasOwn(priority, row.prioridad))) {
@@ -77,13 +62,6 @@ export function slotOccupied(state: AgendaState, appointment: Appointment) {
     && other.centro_id === appointment.centro_id && other.box === appointment.box
     && occupiesTime(other)
     && overlaps(other, appointment))
-}
-
-function validTime(at: unknown): at is string {
-  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(at)
-    && Number.isFinite(stamp(at))
-    && localTime(stamp(at)).slice(0, at.length) === at
-    && at >= firstMinute
 }
 
 export function earliestAction(state: AgendaState, appointment: Appointment) {
@@ -194,7 +172,7 @@ function recordStatus(state: AgendaState, appointment: Appointment, next: NextSt
   return true
 }
 
-export function configureClock(state: AgendaState, at: unknown, now = Date.now()) {
+export function configureClock(state: AgendaState, at: unknown, now: number) {
   if (!validTime(at) || at.length !== 16 || at > lastMinute) return false
   const current = state.clock && simulatedTime(state.clock, now).slice(0, 16)
   if ((current && at < current) || state.events.some(item => item.at.slice(0, 16) > at)) return false
@@ -203,12 +181,7 @@ export function configureClock(state: AgendaState, at: unknown, now = Date.now()
   return advanceClock(state, now)
 }
 
-export function automaticCloseTime(row: Appointment) {
-  if (!['agendada', 'confirmada'].includes(row.estado)) return null
-  return localTime(end(row)).slice(0, 16)
-}
-
-export function advanceClock(state: AgendaState, now = Date.now()) {
+export function advanceClock(state: AgendaState, now: number) {
   if (!state.clock) return false
   const at = simulatedTime(state.clock, now).slice(0, 16)
   const day = at.slice(0, 10)
@@ -245,7 +218,7 @@ function applyAction(state: AgendaState, input: AgendaAction, now: number) {
 }
 
 // Resolver vencimientos y operaciones con el mismo instante, incluso si la acción se rechaza.
-export function processAgenda(state: AgendaState, input?: AgendaAction, now = Date.now()) {
+export function processAgenda(state: AgendaState, input: AgendaAction | undefined, now: number) {
   const previousDay = state.clock?.day
   const eventCount = state.events.length
   if (state.clock) advanceClock(state, now)

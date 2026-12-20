@@ -7,7 +7,7 @@ import { advanceClock, cancel, configureClock, initialState, simulatedTime, tran
 
 test('R1: start at zero seconds, resume after suspension and stop on the last day', () => {
   const state = initialState(data)
-  assert.equal(simulatedTime(state.clock), '2026-12-16 12:00:00')
+  assert.equal(simulatedTime(state.clock, 0), '2026-12-16 12:00:00')
   for (const at of ['2026-12-15 23:59', '2026-12-16 24:00', '2026-12-19 00:00', null]) {
     assert.equal(configureClock(state, at, 0), false)
   }

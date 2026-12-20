@@ -2,7 +2,7 @@ import type { AgendaAction, AgendaState, DemoData } from './agenda-types.ts'
 import { initialState, processAgenda } from './agenda.ts'
 
 // Compartir una sola agenda entre las pestañas que abren el mismo archivo.
-export function offlineSession(data: DemoData, key: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null, locks?: LockManager) {
+export function offlineSession(data: DemoData, key: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null, locks?: LockManager, now = Date.now) {
   let previous = storage?.getItem(key) ?? null
   let current = restore(previous)
 
@@ -30,11 +30,12 @@ export function offlineSession(data: DemoData, key: string, storage: Pick<Storag
       if (conflict) return { state: current, conflict: true, accepted: false }
 
       const target = fresh ? initialState(data) : structuredClone(current)
-      const { accepted, changed } = processAgenda(target, input)
+      const instant = now()
+      const { accepted, changed } = processAgenda(target, input, instant)
       if (changed || (fresh && accepted)) {
         if (storage) {
           if (fresh && current.events.length) {
-            storage.setItem(key + '-archive-' + Date.now(), JSON.stringify(current))
+            storage.setItem(key + '-archive-' + instant, JSON.stringify(current))
           }
           const next = JSON.stringify(target)
           storage.setItem(key, next)

@@ -2,7 +2,7 @@ import type { AgendaState, Appointment, DemoData } from './agenda-types.ts'
 import { absenceCounts, automaticCloseTime, reference, stamp } from './agenda.ts'
 
 export type Group = 'scheduled' | 'confirmed' | 'history'
-type Query = NonNullable<ReturnType<typeof parseQuery>>
+export type Query = NonNullable<ReturnType<typeof parseQuery>>
 type Slot = Pick<Appointment, 'cita_id' | 'fecha_hora' | 'especialidad' | 'box' | 'profesional_id' | 'duracion_min'>
 type Reminder = Pick<Appointment, 'paciente_id' | 'fecha_hora' | 'especialidad'> & { absences: number }
 type Snapshot = ReturnType<typeof agendaReader>
