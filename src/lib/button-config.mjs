@@ -13,7 +13,7 @@ export const buttons = {
   cancel: { label: 'Cancelar', icon: 'close', variant: 'neutral' },
   close: { label: 'Cerrar', icon: 'close', variant: 'ghost' },
   session: { label: 'Reiniciar demo', icon: 'restart', variant: 'primary' },
-  clearDates: { label: 'Restablecer fechas', icon: 'filter-remove-outline', variant: 'ghost', size: 'sm' },
+  today: { label: 'Hoy', icon: 'calendar-month-outline', variant: 'secondary-outline', size: 'sm' },
   time: { label: 'Al terminar la cita', icon: 'clock-outline', variant: 'neutral', size: 'sm' },
   back: { label: 'Volver', icon: 'arrow-left', variant: 'neutral' },
   save: { label: 'Guardar', icon: 'content-save-outline', variant: 'primary' },

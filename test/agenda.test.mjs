@@ -256,3 +256,17 @@ test('R5: rejecting or missing a call preserves the independent offer', () => {
     assert.equal(original(state, 'CIT-0084-R').paciente_id, 'PAC-022')
   }
 })
+
+test('Daily agenda filters leave pending offers and management metrics global', () => {
+  const state = initialState(data)
+  assert.ok(cancel(state, 'CIT-0068', '2026-12-17 08:55'))
+  const query = agendaReader(data)(state)
+  const all = query(parseQuery(new URLSearchParams()))
+  for (const group of ['scheduled', 'confirmed', 'history']) {
+    const day = '2026-12-16'
+    const view = query(parseQuery(new URLSearchParams({ desde: day, hasta: day, group })))
+    assert.ok(view.state.agenda.every(row => row.fecha_hora.startsWith(day)))
+    assert.deepEqual(view.slots.map(row => row.cita_id), ['CIT-0068'])
+    assert.deepEqual(view.report, all.report)
+  }
+})

@@ -23,8 +23,8 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 ## Mostrar la demo
 
-1. En la barra superior elige **Secretaria**. La agenda abre en **Agendadas** el 16 de diciembre. Usa las flechas o el selector de día para navegar entre el 16 y el 18. Elige **Todas las fechas** o pulsa el botón para limpiar las fechas si quieres consultar el período completo. Al reiniciar la demo se vuelve al 16. Puedes indicar solo **Desde**, solo **Hasta** o ambos límites. Si eliges un rango personalizado, se conserva entre pestañas hasta restablecer las fechas. Busca por código de paciente, por ejemplo `PAC-052` o `052`, y filtra por rango de fechas, especialidad, profesional o box. **Historial** reúne las citas atendidas, canceladas y con inasistencia. Abre el detalle de la cita para registrar la llegada, la atención, la inasistencia o la cancelación según su estado.
-2. En **Confirmadas y llegadas**, elige el 17 de diciembre de 2026 en el selector de día y filtra por Cardiología. Abre la cita de las 10:00 de **PAC-200**, indica el 17 de diciembre a las 08:55 y pulsa **Cancelar cita**.
+1. En la barra superior elige **Secretaria**. La agenda abre en **Agendadas** el 16 de diciembre. Usa el calendario o las flechas para elegir un día del 16 al 18 de diciembre. **Hoy** vuelve al día 16 de la simulación. Las pestañas de citas conservan el día seleccionado y los filtros. Cambiar de día vuelve a la primera página. Reiniciar la demo restablece el día 16 y limpia la búsqueda. Busca por código de paciente, por ejemplo `PAC-052` o `052`, y filtra por especialidad, profesional o box. **Historial** reúne las citas atendidas, canceladas y con inasistencia. Abre el detalle de la cita para registrar la llegada, la atención, la inasistencia o la cancelación según su estado.
+2. En **Confirmadas y llegadas**, elige el 17 de diciembre de 2026 en el calendario y filtra por Cardiología. Abre la cita de las 10:00 de **PAC-200**, indica el 17 de diciembre a las 08:55 y pulsa **Cancelar cita**.
 3. Al liberarse el cupo se abre **Gestión de cupos**. Pulsa **Cancelar** o Escape para dejar la oferta pendiente. La pestaña **★ Cupos disponibles** reúne todos los cupos pendientes de la sesión, incluso si hay filtros activos en la agenda. Pulsa **Ver ofertas** para retomar la llamada y revisa la prioridad y la fecha de ingreso de **PAC-022**. Registra el rechazo y después la aceptación de **PAC-014**. La nueva cita aparecerá confirmada en la agenda. La pestaña desaparece cuando se resuelve la última oferta.
 4. Cambia el perfil a **Jefa** para revisar los cupos liberados y recuperados, las causas de pérdida y los recordatorios. En el mismo panel, **Historial de ofertas** muestra cada paciente, la hora de la oferta y su respuesta. Puedes consultar sesiones anteriores sin cambiar las métricas de la sesión actual.
 5. Vuelve a **Secretaria** para continuar en la misma agenda. Para repetir el recorrido, elige **Reiniciar demo** junto al selector de perfil. Si registras la cancelación a las 09:30, el sistema la clasificará como tardía.
@@ -83,7 +83,7 @@ La paleta sigue las muestras visuales del sistema de diseño UC CHRISTUS compart
 | Alerta con borde | Marcar inasistencia | `#A36C0C` |
 | Rojo con borde | Cancelar una cita | `#F13F3F` |
 | Gris con borde | Cancelar sin modificar la oferta o elegir hora | `#53565A` |
-| Transparente | Cerrar o restablecer fechas | `#53565A` |
+| Transparente | Cerrar | `#53565A` |
 
 Los tamaños `sm`, `md` y `lg` tienen alturas mínimas de 32, 40 y 48 px. Durante el guardado, el botón activado indica que la operación sigue en curso y el diálogo bloquea los envíos repetidos.
 
@@ -106,6 +106,6 @@ El alcance se limita a datos ficticios y a elegir entre dos perfiles. Login real
 
 Codex ayudó a implementar la interfaz, API, reglas y pruebas. Para validar los resultados se contrastaron los CSV y el JSON de aceptación con los datos de la demo. Se reprodujeron conflictos de horarios, ofertas simultáneas y cambios fuera de secuencia. Las pruebas cubren además la concurrencia, la persistencia y los límites de tiempo.
 
-- Ejecuta `node --test --test-isolation=none test/*.test.mjs` para ver los 25 casos individuales. En la revisión local pasaron los 25.
+- Ejecuta `node --test --test-isolation=none test/*.test.mjs` para ver los 26 casos individuales. En la revisión local pasaron los 26.
 - En Chromium se verificaron la vista previa con API local y la demo sin conexión en ancho móvil. El recorrido incluyó los tres días, filtros, la marca de riesgo, llegada anticipada, rechazo de atención prematura, atención al inicio y reinicio.
 - En el despliegue de `main` se verificaron lecturas y escrituras en Upstash Redis y la recuperación de una sesión anterior. Redis está conectado solo a Production. Los cambios de esta rama se probaron con almacenamiento local.

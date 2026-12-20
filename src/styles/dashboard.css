@@ -117,6 +117,11 @@
   :root:not([data-theme="dark"]) .sun, :root[data-theme="dark"] .moon { @apply hidden; }
 
   .panel { @apply min-w-0 overflow-hidden rounded-2xl border border-line bg-panel shadow-xs; }
+  .agenda-calendar {
+    @apply flex flex-wrap items-center gap-2 border-b border-line bg-canvas px-4 py-3 sm:px-6;
+  }
+  .agenda-calendar label { @apply mr-2 text-sm; }
+  .agenda-calendar input { @apply cursor-pointer font-bold tabular-nums max-sm:flex-1 max-sm:px-1; }
   .table-filters { @apply flex flex-wrap items-center gap-3 px-4 py-4 sm:px-6; }
   .panel-header, .detail-header { @apply flex flex-wrap items-center justify-between gap-3 px-5 py-4; }
   .panel-header p { @apply mt-1 text-sm text-muted; }
@@ -130,11 +135,6 @@
   .select-field { @apply inline-flex max-w-full items-center gap-2 text-xs text-muted; }
   .select-field svg { @apply size-4; }
   .select-field select { @apply h-9 min-w-0 bg-transparent text-sm font-medium text-ink; }
-  .date-range {
-    @apply mr-auto flex w-full items-center gap-1 rounded-xl border border-line bg-panel px-2 shadow-xs sm:w-auto sm:gap-2;
-  }
-  .date-range label { @apply flex min-w-0 flex-1 cursor-pointer flex-col rounded-lg px-1 py-1.5 text-xs font-medium text-muted focus-within:text-accent hover:bg-canvas; }
-  .date-range input { @apply min-w-0 cursor-pointer bg-transparent text-sm font-bold text-ink tabular-nums; }
   .appointment-groups { @apply flex flex-wrap items-stretch gap-x-5 self-stretch; }
   .appointment-groups button { @apply flex min-h-11 items-center gap-2 border-b-2 border-transparent pb-2 text-sm font-medium text-muted hover:text-accent; }
   .slot-star {

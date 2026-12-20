@@ -51,32 +51,27 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
 const pill = (status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
 const asDate = (date) => date.slice(0, 10).split('-').reverse().join('/')
 let state = restore()
-const dateFrom = $('date-from')
-const dateTo = $('date-to')
 let appointmentGroup = 'scheduled'
 let showingSlots = false
 const offerDialog = $('offer-dialog')
-const daySelect = $('agenda-day')
-const days = Array.from(daySelect.options, option => option.value).filter(day => day && day !== 'all')
-function setDay(day = reference.slice(0, 10)) {
-  dateFrom.value = dateTo.value = day
-  updateDayControls()
+const dayInput = $('agenda-day')
+const today = reference.slice(0, 10)
+let selectedDay = today
+
+function setDay(day = today) {
+  selectedDay = day
+  dayInput.value = day
+  $('previous-day').disabled = day === dayInput.min
+  $('next-day').disabled = day === dayInput.max
 }
 
-function updateDayControls() {
-  const from = dateFrom.value
-  const to = dateTo.value
-  daySelect.value = !from && !to ? 'all' : from === to && days.includes(from) ? from : ''
-  $('previous-day').disabled = !days.some(day => day < (from || to))
-  $('next-day').disabled = !days.some(day => day > (to || from))
-  $('reset-dates').disabled = !from && !to
-}
 setDay()
 
 function params() {
-  const query = new URLSearchParams({ group: appointmentGroup, page: page + 1, limit: pageSize })
-  if (dateFrom.value) query.set('desde', dateFrom.value)
-  if (dateTo.value) query.set('hasta', dateTo.value)
+  const query = new URLSearchParams({
+    group: appointmentGroup, page: page + 1, limit: pageSize,
+    desde: selectedDay, hasta: selectedDay,
+  })
   if (workspace) query.set('workspace', workspace)
   for (const id of ['specialty', 'professional', 'box', 'patient-search']) {
     if ($(id).value) query.set(id === 'patient-search' ? 'patient' : id, $(id).value)
@@ -485,31 +480,32 @@ document.querySelectorAll('[data-group]').forEach((button) => button.addEventLis
   page = 0
   refresh()
 }))
-for (const field of [dateFrom, dateTo]) {
-  field.addEventListener('change', () => {
-    if (!field.validity.valid) {
-      field.reportValidity()
-      return
-    }
-    if (dateFrom.value && dateTo.value && dateFrom.value > dateTo.value) {
-      const other = field === dateFrom ? dateTo : dateFrom
-      other.value = field.value
-    }
-    updateDayControls()
-    page = 0
-    refresh()
-  })
-}
 
 function showDay(day) {
   setDay(day)
   page = 0
   refresh()
 }
-$('previous-day').addEventListener('click', () => showDay(days.findLast(day => day < (dateFrom.value || dateTo.value))))
-$('next-day').addEventListener('click', () => showDay(days.find(day => day > (dateTo.value || dateFrom.value))))
-daySelect.addEventListener('change', () => showDay(daySelect.value === 'all' ? '' : daySelect.value))
-$('reset-dates').addEventListener('click', () => showDay(''))
+
+function changeDay() {
+  if (!dayInput.validity.valid) {
+    dayInput.value = selectedDay
+    return
+  }
+  if (dayInput.value !== selectedDay) showDay(dayInput.value)
+}
+
+dayInput.addEventListener('change', changeDay)
+dayInput.addEventListener('blur', changeDay)
+$('previous-day').addEventListener('click', () => {
+  dayInput.stepDown()
+  changeDay()
+})
+$('next-day').addEventListener('click', () => {
+  dayInput.stepUp()
+  changeDay()
+})
+$('today').addEventListener('click', () => showDay(today))
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
 $('next').addEventListener('click', () => { page++; refresh() })
 $('prev').addEventListener('click', () => { page--; refresh() })
