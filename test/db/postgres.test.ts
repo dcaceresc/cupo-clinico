@@ -32,7 +32,7 @@ import { initialState, processMutation } from '../../src/lib/agenda.ts'
 import { pruneSessions } from '../../server/repositories/postgres-agendas.ts'
 import { readTemplate, readSession } from './read-state.ts'
 import { changes, flush } from '../../server/repositories/postgres-changes.ts'
-import { postgresService } from '../../server/postgres-api.ts'
+import { postgresAgenda } from '../../server/services/postgres-agenda.ts'
 const { db, close } = connectLocal('test')
 
 before(async () => {
@@ -164,7 +164,7 @@ test('R6: adjacent appointments succeed, overlaps roll back the session version'
 
 test('R2/R5: concurrent responses commit one offer, one replacement and the original history', async t => {
   assert.deepEqual(await readTemplate(db), data)
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   const key = randomUUID()
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
@@ -189,7 +189,7 @@ test('R2/R5: concurrent responses commit one offer, one replacement and the orig
 test('R1: clock precision survives reload and concurrent closures stay isolated', async t => {
   let now = 100
   const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
-  const api = await postgresService(db, () => now)
+  const api = postgresAgenda(db, () => now)
   const create = async () => {
     const key = randomUUID()
     await api.mutate(key, start, true)
@@ -202,7 +202,7 @@ test('R1: clock precision survives reload and concurrent closures stay isolated'
   const first = await create()
   const second = await create()
   await api.mutate(first, { ...cancel, version: 1 })
-  const resume = await postgresService(db, () => now)
+  const resume = postgresAgenda(db, () => now)
   const restored = (await readSession(db, first))!
   assert.equal(restored.state.recoveries[id].at, '2026-12-17 09:00:00')
   assert.equal(restored.state.clock?.startedAt, now)
@@ -263,7 +263,7 @@ test('R1/R7: SQL resources match the demo and isolate appointment projections', 
 })
 
 test('R3/R5: project only open slots, eligible candidates, events and scoped offers', async t => {
-  const api = await postgresService(db)
+  const api = postgresAgenda(db)
   const key = randomUUID()
   await api.mutate(key, cancel, true)
   t.after(async () => {
@@ -298,14 +298,14 @@ test('R3/R5: project only open slots, eligible candidates, events and scoped off
 
 test('R1: apply outstanding closures once before a paged read at the exact deadline', async t => {
   let now = 0
-  const api = await postgresService(db, () => now)
+  const api = postgresAgenda(db, () => now)
   const key = randomUUID()
   await api.mutate(key, { action: 'clock', at: '2026-12-17 10:29', version: 0 }, true)
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => now)
-  const read = resourceReader({ database: () => db, service: async () => service, now: () => now })
+  const service = postgresAgenda(db, () => now)
+  const read = resourceReader({ database: () => db, service: () => service, now: () => now })
   now = 60_000
   const results = await Promise.all([read(key, query('appointment')), read(key, query('appointment'))])
   for (const result of results) {
@@ -342,7 +342,7 @@ test('CA1: paginate 5000 waiting entries by clinical priority, admission and pat
 
 test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across services', async t => {
   const workspace = randomUUID()
-  const clients = await Promise.all([postgresService(db, () => 0), postgresService(db, () => 0)])
+  const clients = [postgresAgenda(db, () => 0), postgresAgenda(db, () => 0)]
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, workspace))
   })
@@ -353,7 +353,7 @@ test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across s
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     })
-    return writeResource(request, action === 'reset' ? null : workspace, action, target, async () => clients[client])
+    return writeResource(request, action === 'reset' ? null : workspace, action, target, () => clients[client])
   }
 
   const resets = await Promise.all(clients.map((_, i) => write(i, 'reset', { workspace, at: '2026-12-17 09:00' })))
@@ -385,8 +385,8 @@ test('R1: v1 session metadata reflects clock closures without exposing the agend
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => now)
-  const read = resourceReader({ database: () => db, service: async () => service, now: () => now })
+  const service = postgresAgenda(db, () => now)
+  const read = resourceReader({ database: () => db, service: () => service, now: () => now })
   const get = (workspace: string | null) => readResource(new Request(url), workspace, 'session', undefined, read)
   assert.deepEqual(await (await get(null)).json(), { data: { workspace: null, version: 0, serverNow: 0 } })
   assert.equal((await get(key)).status, 404)
@@ -397,7 +397,7 @@ test('R1: v1 session metadata reflects clock closures without exposing the agend
   assert.deepEqual(await response.json(), { data: { workspace: key, version: 2, serverNow: now } })
 })
 test('R1: v1 resources return bounded projections and never expose unrelated records', async () => {
-  const read = resourceReader({ database: () => db, service: () => postgresService(db), now: () => 0 })
+  const read = resourceReader({ database: () => db, service: () => postgresAgenda(db), now: () => 0 })
   for (const resource of [
     'appointments',
     'waiting',
@@ -434,7 +434,7 @@ test('R1: bound ordinary writes and reject stale versions before reading appoint
       },
     },
   })
-  const service = await postgresService(traced, () => 0)
+  const service = postgresAgenda(traced, () => 0)
   assert.equal(queries.length, 0)
   const target = 'CIT-0054'
   const confirm = { action: 'transition', id: target, status: 'confirmada', version: 0 } as const
@@ -465,7 +465,7 @@ test('R1: roll back failed creation and commit exactly one concurrent first tran
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   assert.equal(await service.mutate(key, { ...cancel, id: 'unknown' }, true), 'missingAppointment')
   assert.equal(await db.$count(sessions, eq(sessions.id, key)), 0)
   const first = { action: 'transition', status: 'confirmada', id: 'CIT-0053', version: 0 } as const
@@ -483,7 +483,7 @@ test('R2/R3/R5: match offline replacements, incompatible offers and subsequent c
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   const expected = initialState(data)
   const sequence: AgendaMutation[] = [
     cancel,
@@ -508,7 +508,7 @@ test('R1/R2: persist the deadline once when a reply expires at the start of the 
     await db.delete(sessions).where(eq(sessions.id, key))
   })
   let now = 0
-  const service = await postgresService(db, () => now)
+  const service = postgresAgenda(db, () => now)
   const expected = initialState(data)
   const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
   for (const input of [start, { ...cancel, version: 1 }]) {
@@ -539,7 +539,7 @@ test('R1/R2: reuse the clock without resetting seconds and skip the queue for la
     },
   })
   let now = 100
-  const service = await postgresService(traced, () => now)
+  const service = postgresAgenda(traced, () => now)
   const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
   await service.mutate(key, start, true)
   now += 1000
@@ -557,7 +557,7 @@ test('R3/R5: advance unanswered offers in order until exhaustion and reject stal
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   const expected = initialState(data)
   let input: AgendaMutation = cancel
   for (let index = 0; index <= data.lista_espera.length; index++) {
@@ -582,12 +582,12 @@ test('R3/R5: advance unanswered offers in order until exhaustion and reject stal
   )
 })
 
-test('R2/R5: fetch each dialog resource in one statement and match the cancellation response', async t => {
+test('R2/R5: read each resource in one statement and match the cancellation response', async t => {
   const key = randomUUID()
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   await service.mutate(key, { action: 'clock', at: '2026-12-17 08:55', version: 0 }, true)
   const result = await service.mutate(key, { ...cancel, version: 1 })
   assert.ok(typeof result !== 'string' && 'pendingOffer' in result && result.pendingOffer)
@@ -599,7 +599,23 @@ test('R2/R5: fetch each dialog resource in one statement and match the cancellat
       },
     },
   })
-  for (const name of ['clock', 'appointment', 'events', 'slots', 'offers'] as const) {
+  for (const name of [
+    'clock',
+    'appointment',
+    'events',
+    'slots',
+    'offers',
+    'metrics',
+    'reminders',
+    'candidates',
+    'session',
+    'specialties',
+    'professionals',
+    'centers',
+    'boxes',
+    'waiting',
+    'appointments',
+  ] as const) {
     queries.length = 0
     const read = await postgresResource(
       traced,
@@ -615,6 +631,11 @@ test('R2/R5: fetch each dialog resource in one statement and match the cancellat
       assert.deepEqual(result.pendingOffer, read.data.items[0])
     }
   }
+  queries.length = 0
+  const slot = await postgresResource(traced, key, query('candidates', '', 'unknown'), 0)
+  assert.ok(slot && slot !== 'expired')
+  assert.equal(slot.data, 'missingSlot')
+  assert.equal(queries.length, 1)
   const missing = await postgresResource(traced, key, query('events', '', 'unknown'), 0)
   assert.ok(missing && missing !== 'expired' && missing.data === 'missingAppointment')
 })
@@ -625,7 +646,7 @@ test('R1: discard the initial appointment when an automatic closure precedes arr
     await db.delete(sessions).where(eq(sessions.id, key))
   })
   let now = 0
-  const service = await postgresService(db, () => now)
+  const service = postgresAgenda(db, () => now)
   await service.mutate(key, { action: 'clock', at: '2026-12-17 10:29', version: 0 }, true)
   now = 60000
   assert.equal(await service.mutate(key, { action: 'transition', id, status: 'llego', version: 1 }), 'rejected')
@@ -640,7 +661,7 @@ test('R1/R5: return the committed clock and newest events after transitions and 
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   const actions: AgendaMutation[] = [
     { action: 'clock', at: '2026-12-17 08:55', version: 0 },
     { action: 'transition', id: 'CIT-0054', status: 'confirmada', version: 1 },

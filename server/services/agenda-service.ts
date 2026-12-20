@@ -2,22 +2,17 @@ import type { AgendaMutation, AgendaState, ClockView } from '../../src/lib/agend
 
 export type Failure = 'missingAppointment' | 'missingOffer' | 'missingSlot' | 'missingSession' | 'conflict' | 'rejected'
 
-export function agendaOperations(
-  resolve: (
-    workspace: string,
-    input?: AgendaMutation,
-    create?: boolean,
-  ) => Promise<
-    | Failure
-    | {
-        state: AgendaState
-        version: number
-        serverNow: number
-        clockView?: ClockView
-        newEvents?: AgendaState['events']
-      }
-  >,
-) {
+export interface Resolution {
+  state: AgendaState
+  version: number
+  serverNow: number
+  clockView?: ClockView
+  newEvents?: AgendaState['events']
+}
+
+type Resolve = (workspace: string, input?: AgendaMutation, create?: boolean) => Promise<Failure | Resolution>
+
+export function agendaOperations(resolve: Resolve) {
   async function mutate(workspace: string, mutation: AgendaMutation, create = false) {
     const result = await resolve(workspace, mutation, create)
     if (typeof result === 'string') return result

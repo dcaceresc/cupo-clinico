@@ -1,10 +1,11 @@
 import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
-import type { AgendaState, Appointment, Clock, Recovery, WaitingEntry } from '../../src/lib/agenda-types.ts'
+import type { AgendaState, Appointment, Recovery, WaitingEntry } from '../../src/lib/agenda-types.ts'
 import type { Transaction } from '../db/connection.ts'
-import { automaticCloseTime } from '../../src/lib/simulation-time.ts'
+import { automaticCloseTime, firstDeadline } from '../../src/lib/simulation-time.ts'
 import { templateId } from '../db/rows.ts'
-import { eligibleCandidates, nextDeadline } from './postgres-resources.ts'
+import { eligibleCandidates, clockFields, sessionSource, storedClock, precise } from './agenda-sql.ts'
+import type { ClockRow } from './agenda-sql.ts'
 
 export async function startSession(tx: Transaction, key: string) {
   // La copia depende del UUID reservado. Un conflicto deja ambas tablas intactas.
@@ -37,34 +38,18 @@ export async function lockSession(tx: Transaction, key: string) {
   return session
 }
 
-export async function readActionContext(
-  tx: Transaction,
-  key: string,
-  options: { id?: string; setting: boolean; includePending: boolean },
-) {
-  const { id, setting, includePending } = options
+export async function readActionContext(tx: Transaction, key: string, options: { id?: string; setting: boolean }) {
+  const { id, setting } = options
   const detail = id
     ? sql`(select row_to_json(target) from (${contextQuery(key, sql`a.id=${id}`, true)}) target)`
     : sql`null`
-  // El cierre de la cita afectada se calcula antes y después del cambio con la misma regla.
-  const otherDeadlines = id ? sql`${nextDeadline} and a.id <> ${id}` : nextDeadline
   const [row] = (
-    await tx.execute<{
-      detail: Context | null
-      at: string | null
-      started: string
-      day: string
-      deadline: string | null
-      latest: string | null
-      pending: number | null
-    }>(sql`
-    select ${detail} as detail,to_char(c.at,'YYYY-MM-DD HH24:MI') as at,c.started_at_ms as started,c.day::text,
-    case when c.at is not null or ${includePending} then (${otherDeadlines}) end as deadline,
-    case when ${includePending} then (select count(*)::int from recoveries where session_id=s.id and status='open') end as pending,
+    await tx.execute<ClockRow & { detail: Context | null; latest: string | null }>(sql`
+    select ${detail} as detail, ${clockFields(Boolean(id), id)},
     ${setting ? sql`(select to_char(max(at),'YYYY-MM-DD HH24:MI') from appointment_events where session_id=${key})` : sql`null`} as latest
-    from sessions s left join simulation_clocks c on c.session_id=s.id where s.id=${key}`)
+    ${sessionSource} where s.id=${key}`)
   ).rows
-  const clock: Clock | undefined = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
+  const clock = storedClock(row)
   const target = row.detail
   const wasOpen = target?.recovery?.status === 'open'
   const deadline = target
@@ -81,12 +66,6 @@ export async function readActionContext(
   }
 }
 
-export function firstDeadline(other: string | null, target: string | null) {
-  return target && (!other || target < other) ? target : other
-}
-
-const time = (at: SQL, seconds: SQL) =>
-  sql`to_char(${at},case when ${seconds} then 'YYYY-MM-DD HH24:MI:SS' else 'YYYY-MM-DD HH24:MI' end)`
 export type Context = {
   appointment: Appointment
   recovery: Recovery | null
@@ -94,19 +73,19 @@ export type Context = {
   parent: Recovery | null
 }
 const offerFields = sql`json_build_object('paciente_id',o.patient_id,'priority',o.priority,'entered',o.entered::text,
-  'at',${time(sql`o.at`, sql`o.with_seconds`)},'actor',o.actor,'reply',o.reply)`
+  'at',${precise(sql`o.at`, sql`o.with_seconds`)},'actor',o.actor,'reply',o.reply)`
 
 // Solo la acción manual necesita consultar el último evento y la aceptación del reemplazo.
 function contextQuery(key: string, filter: SQL, manual = false) {
   const history = manual
     ? sql`
-    (select json_build_object('appointment',e.appointment_id,'at',${time(sql`e.at`, sql`e.with_seconds`)},
+    (select json_build_object('appointment',e.appointment_id,'at',${precise(sql`e.at`, sql`e.with_seconds`)},
       'label',e.label,'detail',e.detail,'actor',e.actor)
       from appointment_events e where e.session_id=a.session_id and e.appointment_id=a.id
       order by e.at desc,e.with_seconds desc,e.id desc limit 1) as latest,
     case when right(a.id,2)='-R' then (
-      select json_build_object('status',r.status,'at',${time(sql`r.at`, sql`r.with_seconds`)},
-        'offers',json_build_array(jsonb_set(${offerFields}::jsonb,'{respondedAt}',to_jsonb(${time(sql`o.responded_at`, sql`o.response_with_seconds`)}))))
+      select json_build_object('status',r.status,'at',${precise(sql`r.at`, sql`r.with_seconds`)},
+        'offers',json_build_array(jsonb_set(${offerFields}::jsonb,'{respondedAt}',to_jsonb(${precise(sql`o.responded_at`, sql`o.response_with_seconds`)}))))
       from recoveries r join offers o using(session_id,appointment_id)
       where r.session_id=a.session_id and r.appointment_id=left(a.id,-2) and o.reply='accepted'
       order by o.id desc limit 1) end as parent`
@@ -116,7 +95,7 @@ function contextQuery(key: string, filter: SQL, manual = false) {
       'duracion_min',a.duration_minutes,'profesional_id',a.professional_id,'box',a.box,
       'especialidad',s.name,'especialidad_codigo',a.specialty_code,'tipo_consulta_codigo',a.consultation_type,
       'paciente_id',a.patient_id,'tipo_identificador',p.identifier_type,'estado',a.status,'centro_id',a.center_id) as appointment,
-    case when r.status is not null then json_build_object('status',r.status,'at',${time(sql`r.at`, sql`r.with_seconds`)},
+    case when r.status is not null then json_build_object('status',r.status,'at',${precise(sql`r.at`, sql`r.with_seconds`)},
       'offers',case when o.id is null then '[]'::json else json_build_array(${offerFields}) end) end as recovery
     from appointments a join patients p on p.id=a.patient_id join specialties s on s.code=a.specialty_code
     left join recoveries r on r.session_id=a.session_id and r.appointment_id=a.id
@@ -197,20 +176,11 @@ export async function availability(tx: Transaction, key: string, row: Appointmen
 // Un único viaje para los cupos vencidos, con un máximo de un candidato por cupo.
 export async function nextCandidates(tx: Transaction, key: string, ids: string[]) {
   if (!ids.length) return new Map<string, WaitingEntry>()
-  const eligible = eligibleCandidates(
-    {
-      center_id: sql`slot.center_id`,
-      specialty_code: sql`slot.specialty_code`,
-      starts_at: sql`slot.starts_at`,
-      duration_minutes: sql`slot.duration_minutes`,
-    },
-    sql`slot.id`,
-  )
   const { rows } = await tx.execute<WaitingEntry & { id: string }>(sql`
     select slot.id,c.patient_id as paciente_id,p.identifier_type as tipo_identificador,c.center_id as centro_id,
       s.name as especialidad,c.specialty_code as especialidad_codigo,c.priority as prioridad,c.entered::text as fecha_ingreso
     from appointments slot cross join lateral (
-      select w.* from waiting_list w where w.session_id=slot.session_id ${eligible}
+      select w.* from waiting_list w where w.session_id=slot.session_id ${eligibleCandidates}
       order by w.priority,w.entered,w.patient_id limit 1
     ) c join patients p on p.id=c.patient_id join specialties s on s.code=c.specialty_code
     where slot.session_id=${key} and slot.id=any(${sql.param(ids)}::text[])`)

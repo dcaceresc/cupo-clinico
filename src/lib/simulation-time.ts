@@ -40,3 +40,7 @@ export function automaticCloseTime(row: Appointment) {
   if (!['agendada', 'confirmada'].includes(row.estado)) return null
   return localTime(end(row)).slice(0, 16)
 }
+
+export function firstDeadline(other: string | null, target: string | null) {
+  return target && (!other || target < other) ? target : other
+}

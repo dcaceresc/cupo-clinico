@@ -1,9 +1,9 @@
-import { postgresService } from './postgres-api.ts'
+import { postgresAgenda } from './services/postgres-agenda.ts'
 import { connect, neonConfig } from './db/connection.ts'
 import { connectLocal } from './db/local.ts'
 
 let connection: ReturnType<typeof connect> | undefined
-let pending: ReturnType<typeof postgresService> | undefined
+let agenda: ReturnType<typeof postgresAgenda> | undefined
 
 export function getDatabase() {
   if (connection) return connection.db
@@ -22,10 +22,7 @@ export function getDatabase() {
   return connection.db
 }
 
-export async function getAgendaService() {
-  pending ??= postgresService(getDatabase()).catch(error => {
-    pending = undefined
-    throw error
-  })
-  return pending
+export function getAgendaService() {
+  agenda ??= postgresAgenda(getDatabase())
+  return agenda
 }

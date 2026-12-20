@@ -5,7 +5,7 @@ import { postgresResource } from '../repositories/postgres-resources.ts'
 
 interface Dependencies {
   database: () => Database
-  service: () => Promise<AgendaService>
+  service: () => AgendaService
   now: () => number
 }
 
@@ -17,9 +17,8 @@ export function resourceReader({ database, service, now }: Dependencies) {
       if (!result) return workspace ? ('missingSession' as const) : ('unavailable' as const)
       if (result !== 'expired') return result
       // Cerrar fuera de la transacción de lectura y volver a leer una versión coherente.
-      const agenda = await service()
       if (!workspace) return 'unavailable' as const
-      const updated = await agenda.session(workspace)
+      const updated = await service().session(workspace)
       if (typeof updated === 'string') return updated
     }
     return 'conflict' as const

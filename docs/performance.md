@@ -29,6 +29,12 @@ La apertura consulta en paralelo la sesión y el reloj, y después solicita en p
 
 Cada escenario de lectura de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la serie local con una sentencia por recurso. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
 
+### Lecturas por recurso
+
+La prueba de PostgreSQL cuenta las sentencias de los 15 recursos de lectura de la API v1. Con una sesión sin vencimientos, cada uno utiliza una sentencia. Los indicadores y los recordatorios antes requerían cuatro, incluidos el inicio y el cierre de la transacción. La consulta de candidatos también pasó de cuatro a una en el caso de un cupo inexistente. Para un cupo abierto, la consulta actual incorpora la selección de candidatos en la misma sentencia y devuelve la página solicitada.
+
+La medición cuenta sentencias enviadas a PostgreSQL. El motor puede consultar varias tablas para responder. Si hay vencimientos, se procesan dentro de una transacción y el servicio repite la lectura con la nueva versión.
+
 ## Escrituras en PostgreSQL
 
 En una sesión con 5.000 pacientes en espera, **confirmar una cita pasó de transferir 5.155 filas a transferir 2**. La primera contiene la versión bloqueada y la segunda reúne el reloj y la cita con sus antecedentes. La consulta de confirmación no accede a la lista de espera. Para seleccionar al siguiente candidato se pide una sola fila elegible por cupo.

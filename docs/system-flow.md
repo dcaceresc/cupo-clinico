@@ -84,7 +84,9 @@ GET /api/v1/appointments/CIT-0053
 GET /api/v1/appointments/CIT-0053/events?page=1&limit=7
 ```
 
-[PostgreSQL](../server/repositories/postgres-resources.ts) filtra por sesión e ID. Para el detalle también obtiene la especialidad, el tipo de identificador y el indicador de riesgo según las inasistencias previas. Para los eventos verifica que la cita exista y devuelve su historial paginado, del más reciente al más antiguo.
+El [repositorio de lectura](../server/repositories/postgres-resources.ts) consulta el recurso, la versión y el reloj en una sola sentencia. Las [proyecciones SQL](../server/repositories/resource-projections.ts) determinan las columnas y los filtros de cada recurso. Las lecturas y escrituras comparten los [fragmentos de SQL](../server/repositories/agenda-sql.ts) que calculan el próximo cierre y excluyen candidatos incompatibles.
+
+Para una cita, PostgreSQL filtra por sesión e ID. Para el detalle también obtiene la especialidad, el tipo de identificador y el indicador de riesgo según las inasistencias previas. Para los eventos verifica que la cita exista y devuelve su historial paginado, del más reciente al más antiguo.
 
 ```json
 {
@@ -164,7 +166,7 @@ En una sesión existente solo se envía la versión actual en el cuerpo, por eje
 3. El [servicio](../server/services/postgres-agenda.ts) abre una transacción. Para una sesión nueva reserva el UUID y copia las citas y la espera desde la plantilla mediante `INSERT ... SELECT` en PostgreSQL. Si se rechaza la primera acción, revierte la creación.
 4. En una sesión existente, el [repositorio](../server/repositories/postgres-context.ts) bloquea la fila de sesión con `SELECT ... FOR UPDATE`. Si la versión es antigua, la operación termina con 409 antes de consultar la cita. Tras comprobar la versión, una sola sentencia lee el reloj y la cita con sus antecedentes.
 5. Cuando hay vencimientos, se procesan en orden de agenda los que correspondan al instante del servidor. Se guardan por lotes, incluidos los que queden fuera de la página visible. Estos cierres pueden persistir aunque se rechace la acción del usuario.
-6. La validación usa la cita, su último evento, la recuperación y la oferta pendiente si existen. En un reemplazo se tiene en cuenta la aceptación que lo originó. Si un cierre modificó la cita, se vuelve a consultar antes de validar. Las reglas compartidas con la demo validan la transición.
+6. El [servicio de acciones](../server/services/appointment-actions.ts) prepara la cita, su último evento, la recuperación y la oferta pendiente si existen. En un reemplazo se tiene en cuenta la aceptación que lo originó. Si un cierre modificó la cita, se vuelve a consultar antes de validar. Las reglas compartidas con la demo validan la transición.
 7. El [repositorio de cambios](../server/repositories/postgres-changes.ts) actualiza el estado, agrega el evento y aumenta la versión una vez dentro de la misma transacción. El reloj solo se escribe cuando cambia su configuración o el día. Reaplicar el minuto actual conserva los segundos e incrementa la versión para mantener el contrato de la API.
 
 ### Lo que recibe React

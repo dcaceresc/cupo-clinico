@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict'
 import { sql } from 'drizzle-orm'
 import type { Database } from '../server/db/connection.ts'
-import { postgresService } from '../server/postgres-api.ts'
+import { postgresAgenda } from '../server/services/postgres-agenda.ts'
 import { waitingFixture } from './waiting-fixture.ts'
 
 export async function measureWrites(db: Database, counts: () => { statements: number; rows: number }) {
-  const service = await postgresService(db, () => 0)
+  const service = postgresAgenda(db, () => 0)
   const id = 'CIT-0054'
   // Línea base de la implementación que reconstruía la sesión completa.
   const baseline = { confirmada: 14, cancelada: 16, rejected: 15, accepted: 17 }

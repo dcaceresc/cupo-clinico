@@ -221,14 +221,16 @@ La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o eje
 | --- | --- |
 | `server/agenda-api.ts` | Seleccionar la conexión PostgreSQL del entorno e inicializar el servicio. |
 | `server/api/` | Validar las solicitudes de la API v1 y traducir los resultados a respuestas HTTP. |
-| `server/services/postgres-agenda.ts` | Coordinar el bloqueo de la sesión, la comprobación de versión, los vencimientos y el guardado. |
+| `server/services/postgres-agenda.ts` | Coordinar la transacción, la comprobación de versión y el guardado. |
+| `server/services/appointment-actions.ts` | Preparar el estado de cada cita, aplicar las reglas compartidas y reunir los cambios de los cierres y las reasignaciones. |
+| `server/services/resource-service.ts` | Solicitar el recurso y gestionar la repetición de la lectura si el reloj requiere cierres. |
 | `server/repositories/` | Consultar los datos de cada operación y guardar sus efectos por lotes. |
 | `src/lib/agenda.ts` y `src/lib/simulation-time.ts` | Aplicar R1–R7 y calcular los límites temporales con el instante recibido. |
 | `src/lib/agenda-query.ts` | Preparar el índice, los filtros, la paginación y los datos del informe. |
 
 La primera escritura copia las citas y la espera dentro de PostgreSQL. En una sesión existente, confirmar una cita sin vencimientos pendientes solo transfiere al servidor la versión, los datos de sincronización y la cita con sus antecedentes. La selección de candidatos usa un límite de una persona por cupo. Consulta [las mediciones de escritura](docs/performance.md#escrituras-en-postgresql).
 
-Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
+Los 15 recursos de lectura obtienen sus datos, la versión y el reloj en una sola sentencia por intento. Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
 
 Para probar el comportamiento de referencia sin HTTP ni PostgreSQL, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
 

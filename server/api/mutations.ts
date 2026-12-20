@@ -107,10 +107,7 @@ export async function writeResource(
   if (!input || !workspace) return apiError('invalidAction')
   try {
     const key = workspace
-    const result = await measure('write', async () => {
-      const agenda = await service()
-      return agenda.mutate(key, input, create)
-    })
+    const result = await measure('write', () => service().mutate(key, input, create))
     return typeof result === 'string' ? apiError(result) : await measure('json', () => apiSuccess(result))
   } catch {
     return apiError('unavailable')
