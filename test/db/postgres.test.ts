@@ -3,25 +3,36 @@ import { randomUUID } from 'node:crypto'
 import { after, before, test } from 'node:test'
 import { eq, sql } from 'drizzle-orm'
 import { DatabaseError } from 'pg'
-import { connectLocal, migrateLocal } from '../../server/db/local.ts'
-import { seedDemo, templateId } from '../../server/db/seed.ts'
+import { migrateDatabase } from '../../server/db/migrate.ts'
+import { connectLocal } from '../../server/db/local.ts'
+import { appointmentRow, templateId } from '../../server/db/rows.ts'
+import { seedDemo } from '../../server/db/seed.ts'
 import {
   appointments, attendanceHistory, centers, patients, recoveries, sessions, specialties, waitingList,
 } from '../../server/db/schema.ts'
 import data from '../../src/data/demo.json' with { type: 'json' }
+
+import { initialState } from '../../src/lib/agenda.ts'
+import { postgresAgendas, pruneSessions } from '../../server/repositories/postgres-agendas.ts'
+import { readTemplate } from '../../server/repositories/postgres-read.ts'
+import { storedAgendas } from '../../server/repositories/agenda-repository.ts'
+import { postgresAPI } from '../../server/postgres-api.ts'
+import { agendaAPI } from '../../server/agenda-api.ts'
+import type { AgendaRequest } from '../../src/lib/agenda-types.ts'
+import type { AgendaResponse } from '../../src/lib/agenda-query.ts'
 
 const { db, close } = connectLocal('test')
 
 before(async () => {
   const result = await db.execute(sql`select current_database() as name`)
   assert.equal(result.rows[0].name, 'cupo_test')
-  await migrateLocal(db)
+  await migrateDatabase(db)
   await seedDemo(db)
 })
 after(close)
 
 test('R1: repeat migrations and seed without changing the demo appointments', async () => {
-  await migrateLocal(db)
+  await migrateDatabase(db)
   assert.equal(await seedDemo(db), false)
   const rows = await db.select({
     cita_id: appointments.id,
@@ -85,4 +96,121 @@ test('R5: reject a recovery linked to an appointment in another session and roll
   }), (error: unknown) => error instanceof Error && error.cause instanceof DatabaseError
     && error.cause.code === '23503' && error.cause.constraint === 'recoveries_appointment_fk')
   assert.equal(await db.$count(sessions, eq(sessions.id, id)), 0)
+})
+
+function request(key?: string, input?: AgendaRequest) {
+  const url = new URL('http://localhost/api/agenda?appointment=CIT-0068')
+  if (key) url.searchParams.set('workspace', key)
+  return new Request(url, input && {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
+  })
+}
+
+async function body(response: Response): Promise<AgendaResponse> {
+  assert.equal(response.status, 200)
+  return response.json()
+}
+
+const id = 'CIT-0068'
+const cancel = { action: 'cancel', id, at: '2026-12-17 08:55', version: 0 } as const
+
+test('R6: adjacent appointments succeed, overlaps roll back the session version', async t => {
+  const key = randomUUID()
+  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  const repo = postgresAgendas(db)
+  const state = initialState(data)
+  const row = state.agenda[0]
+  state.agenda = [row, { ...row, cita_id: 'adjacent', fecha_hora: '2026-12-16 09:30' }]
+  assert.ok(await repo.save(key, null, { state, version: 1 }))
+  const changed = structuredClone(state)
+  changed.agenda.push({ ...row, cita_id: 'overlap', fecha_hora: '2026-12-16 09:29' })
+  assert.equal(await repo.save(key, '1', { state: changed, version: 2 }, state), false)
+  assert.equal((await repo.read(key))?.load().version, 1)
+  assert.equal(await db.$count(appointments, eq(appointments.sessionId, key)), 2)
+  await db.insert(appointments).values(appointmentRow(key, { ...row, cita_id: 'cancelled', estado: 'cancelada' }))
+})
+
+test('R2/R5: concurrent responses commit one offer, one replacement and the original history', async t => {
+  assert.deepEqual(await readTemplate(db), data)
+  const api = await postgresAPI(db)
+  const opened = await body(await api(request(undefined, cancel)))
+  const key = opened.workspace
+  assert.ok(key)
+  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  const second = await body(await api(request(key, { action: 'respond', id, reply: 'rejected', version: 1 })))
+  const accept = { action: 'respond', id, reply: 'accepted', version: second.version } as const
+  const replies = await Promise.all([api(request(key, accept)), api(request(key, accept))])
+  assert.deepEqual(replies.map(r => r.status).sort(), [200, 409])
+  const resumed = await postgresAPI(db)
+  const saved = await body(await resumed(request(key)))
+  assert.equal(saved.version, 3)
+  assert.deepEqual(saved.state.recoveries[id].offers.map(row => row.reply), ['rejected', 'accepted'])
+  assert.equal(saved.state.waiting.length, data.lista_espera.length - 1)
+  assert.equal(saved.state.events.length, 5)
+  assert.equal(saved.state.events[0].at, cancel.at)
+  assert.equal(await db.$count(appointments, eq(appointments.sessionId, key)), data.agenda.length + 1)
+  assert.deepEqual(saved.state, (await body(replies.find(r => r.ok)!)).state)
+})
+
+test('R1: clock precision survives reload and concurrent closures stay isolated', async t => {
+  let now = 100
+  const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
+  const api = await postgresAPI(db, null, () => now)
+  const create = async () => {
+    const key = (await body(await api(request(undefined, start)))).workspace
+    assert.ok(key)
+    t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+    return key
+  }
+  const first = await create()
+  const second = await create()
+  await body(await api(request(first, { ...cancel, version: 1 })))
+  const resume = await postgresAPI(db, null, () => now)
+  const restored = await body(await resume(request(first)))
+  assert.equal(restored.state.recoveries[id].at, '2026-12-17 09:00:00')
+  assert.equal(restored.state.clock?.startedAt, now)
+  now += 90 * 60_000
+  const results = await Promise.all([resume(request(second)), resume(request(second))])
+  for (const response of results) {
+    const saved = await body(response)
+    assert.equal(saved.version, 2)
+    assert.equal(saved.state.recoveries[id], undefined)
+    assert.equal(saved.state.events.filter(row => row.appointment === id).length, 1)
+    assert.equal(saved.state.events.find(row => row.appointment === id)?.at, '2026-12-17 10:30')
+  }
+})
+
+test('R5: cutover and rollback keep each session writing to its original store', async t => {
+  const records = new Map<string, string>()
+  const store = {
+    async read(key: string) { return records.get(key) ?? null },
+    async compareAndSet(key: string, prior: string | null, next: string) {
+      if ((records.get(key) ?? null) !== prior) return false
+      records.set(key, next)
+      return true
+    },
+  }
+  const legacy = agendaAPI(store)
+  const old = await body(await legacy(request(undefined, cancel)))
+  const active = await postgresAPI(db, storedAgendas(store))
+  const current = await body(await active(request(undefined, cancel)))
+  const key = current.workspace
+  assert.ok(key)
+  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  const input = { action: 'respond', id, reply: 'rejected', version: 1 } as const
+  await body(await active(request(old.workspace, input)))
+  assert.equal((await body(await legacy(request(old.workspace)))).version, 2)
+  const reverted = await postgresAPI(db, storedAgendas(store), Date.now, true)
+  await body(await reverted(request(key, input)))
+  const after = await body(await reverted(request(undefined, cancel)))
+  assert.ok(after.workspace && records.has(after.workspace))
+  assert.equal(records.has(key), false)
+  assert.equal((await body(await active(request(key)))).version, 2)
+})
+
+test('Cleanup removes only expired test sessions and protects the template', async () => {
+  const key = randomUUID()
+  await db.insert(sessions).values({ id: key, updatedAt: new Date(0) })
+  assert.equal(await pruneSessions(db, new Date(1)), 1)
+  assert.equal(await db.$count(sessions, eq(sessions.id, templateId)), 1)
 })

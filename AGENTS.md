@@ -28,6 +28,7 @@ Usa Node.js 26.x y pnpm 12.29.0.
 - Define el esquema en `server/db/schema.ts` y versiona el SQL y los metadatos generados con `pnpm db:generate` en `drizzle/`.
 - Para cambios de base de datos, ejecuta `pnpm test:db` con la instancia de pruebas de Compose. Mantén estas pruebas en `test/db/*.test.ts` y las pruebas sin base de datos en `test/*.test.ts`.
 - Reserva `pnpm db:migrate` y `pnpm db:seed` para desarrollo. Conserva `.env.db` solo en local.
+- Para Neon usa una rama de pruebas con prefijo `cupo-pr`. Mantén `.neon` y `.env.local` fuera de Git. Usa `pnpm neon:migrate` y `pnpm neon:seed` con la conexión directa y `pnpm dev:neon` con la agrupada.
 
 ## Ramas, commits y pull requests
 

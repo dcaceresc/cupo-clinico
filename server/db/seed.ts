@@ -1,17 +1,16 @@
 import { z } from 'zod'
 import data from '../../src/data/demo.json' with { type: 'json' }
 import { initialState } from '../../src/lib/agenda.ts'
-import type { LocalDatabase } from './local.ts'
+import type { Database } from './connection.ts'
+import { appointmentRow, templateId, waitingRow } from './rows.ts'
 import {
   appointments, attendanceHistory, attendanceStatus, boxes, centers, patients,
   professionals, sessions, specialties, waitingList,
 } from './schema.ts'
 
-// La plantilla usa un identificador reservado que la API no acepta como sesión de usuario.
-export const templateId = '00000000-0000-0000-0000-000000000000'
 const attendance = z.enum(attendanceStatus.enumValues)
 
-export async function seedDemo(db: LocalDatabase) {
+export async function seedDemo(db: Database) {
   const { agenda, waiting } = initialState(data)
   const entries = [...agenda, ...waiting]
 
@@ -38,27 +37,8 @@ export async function seedDemo(db: LocalDatabase) {
     await tx.insert(attendanceHistory).values(data.historial_asistencia.map((row, index) => ({
       sourceRow: index + 1, patientId: row.paciente_id, day: row.fecha, status: attendance.parse(row.estado_final),
     }))).onConflictDoNothing()
-    await tx.insert(appointments).values(agenda.map(row => ({
-      sessionId: templateId,
-      id: row.cita_id,
-      patientId: row.paciente_id,
-      professionalId: row.profesional_id,
-      specialtyCode: row.especialidad_codigo,
-      consultationType: row.tipo_consulta_codigo,
-      centerId: row.centro_id,
-      box: row.box,
-      startsAt: row.fecha_hora,
-      durationMinutes: row.duracion_min,
-      status: row.estado,
-    })))
-    await tx.insert(waitingList).values(waiting.map(row => ({
-      sessionId: templateId,
-      patientId: row.paciente_id,
-      centerId: row.centro_id,
-      specialtyCode: row.especialidad_codigo,
-      priority: row.prioridad,
-      entered: row.fecha_ingreso,
-    })))
+    await tx.insert(appointments).values(agenda.map(row => appointmentRow(templateId, row)))
+    await tx.insert(waitingList).values(waiting.map(row => waitingRow(templateId, row)))
     return true
   })
 }

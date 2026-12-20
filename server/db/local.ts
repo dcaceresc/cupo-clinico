@@ -1,7 +1,4 @@
-import { fileURLToPath } from 'node:url'
-import { drizzle } from 'drizzle-orm/node-postgres'
-import { migrate } from 'drizzle-orm/node-postgres/migrator'
-import { Pool } from 'pg'
+import { connect } from './connection.ts'
 import { z } from 'zod'
 
 const port = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number).pipe(z.int().max(65535))
@@ -35,12 +32,5 @@ export function localConfig(target: Target, env: NodeJS.ProcessEnv = process.env
 }
 
 export function connectLocal(target: Target) {
-  const pool = new Pool(localConfig(target))
-  return { db: drizzle(pool), close: () => pool.end() }
-}
-
-export type LocalDatabase = ReturnType<typeof connectLocal>['db']
-
-export function migrateLocal(db: LocalDatabase) {
-  return migrate(db, { migrationsFolder: fileURLToPath(new URL('../../drizzle/', import.meta.url)) })
+  return connect(localConfig(target))
 }

@@ -26,7 +26,7 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 ## PostgreSQL local
 
-La fase 2 comienza con el esquema y los datos de prueba de PostgreSQL 18.7. La API todavía usa archivos en desarrollo y Redis en Vercel. Para ejecutar la interfaz o las pruebas unitarias basta con los pasos de la sección anterior.
+La API admite PostgreSQL 18.7 en Docker y PostgreSQL en Neon. Por defecto mantiene archivos en desarrollo y Redis en Vercel. Para ejecutar la interfaz o las pruebas unitarias basta con los pasos de la sección anterior.
 
 Para preparar las dos bases desde cero necesitas Docker Compose y permiso para usar el motor Docker. Ejecuta los comandos desde la raíz del proyecto. El primero genera una contraseña aleatoria y conserva cualquier archivo `.env.db` existente.
 
@@ -53,6 +53,28 @@ Ambas instancias usan el usuario `cupo`. Zod valida `CUPO_DB_PASSWORD` y los pue
 - `pnpm db:down` detiene las dos instancias y conserva el volumen de desarrollo. Si Docker requiere privilegios, usa `sudo docker compose --env-file .env.db down`.
 
 Para cambiar el esquema, edita `server/db/schema.ts`, ejecuta `pnpm db:generate --name nombre_del_cambio` y revisa el SQL y los metadatos generados antes de incorporarlos al repositorio. Valida la migración con `pnpm test:db` antes de aplicarla en desarrollo.
+
+Con las bases preparadas, ejecuta `pnpm dev:db` o `pnpm build && pnpm preview:db`. Ambas opciones seleccionan `CUPO_STORAGE=local`. La migración 0001 incluye SQL manual para habilitar `btree_gist` y evitar solapamientos de citas activas por sesión, centro y box (R6). Dos citas contiguas pueden compartir el límite horario.
+
+## Probar con Neon
+
+Vincula el proyecto con la CLI de Neon y selecciona una rama de pruebas, por ejemplo con `neon checkout cupo-pr6 --create`. Revisa la fecha de vencimiento. La política de `neon.ts` asigna siete días a las ramas nuevas de desarrollo. La CLI guarda la selección en `.neon` y las conexiones en `.env.local`. Ambos archivos son privados.
+
+```sh
+pnpm neon:migrate
+pnpm neon:seed
+pnpm dev:neon
+```
+
+Los scripts de administración requieren una rama con prefijo `cupo-pr` y comprueban la selección local y el identificador remoto antes de operar con `DATABASE_URL_UNPOOLED`. La API usa `DATABASE_URL` con agrupación de conexiones. Comprueba que el entorno de la terminal no tenga una URL de otro proyecto, pues tiene prioridad sobre el archivo local. Para probar en Vercel Preview, configura solo en ese entorno `CUPO_STORAGE=neon` y la URL agrupada de una rama de pruebas vigente como `DATABASE_URL`.
+
+## Transición y mantenimiento
+
+Con PostgreSQL activo, las sesiones nuevas se crean allí. Las anteriores permanecen en Redis o archivos y se consultan cuando la sesión falta en PostgreSQL. Cada sesión se escribe en un único almacén. Un fallo de PostgreSQL devuelve un error de disponibilidad. Para volver a crear sesiones en el almacén anterior, mantenlo configurado y activa `CUPO_ROLLBACK=true` junto con PostgreSQL. Así las sesiones existentes siguen disponibles. Cambiar a `CUPO_STORAGE=legacy` oculta las sesiones de PostgreSQL y el navegador puede descartar su identificador al recibir un 404.
+
+Las escrituras comprueban la versión y guardan los cambios en una transacción. La API todavía reconstruye la sesión completa para aplicar los filtros en memoria. La separación de consultas por recurso queda para las siguientes fases.
+
+`pnpm db:prune` y `pnpm neon:prune` cuentan las sesiones con más de 30 días desde su última escritura, excluida la plantilla. Solo al añadir `--apply` se eliminan esas sesiones y sus registros asociados. La limpieza es manual.
 
 ## Configurar el reloj simulado
 
@@ -171,7 +193,7 @@ Abre [Scalar](http://localhost:4321/docs/) con el servidor local en ejecución. 
 
 ## Publicar en Vercel
 
-Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.ts` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. La API usa Redis para persistir y actualizar atómicamente cada sesión.
+Importa esta carpeta como proyecto **Astro**. El comando de compilación en `vercel.json` es `npm run build` y la salida estática es `dist/`. Vercel ejecuta `api/agenda.ts` con Node.js. La integración Upstash for Redis de Vercel proporciona `KV_REST_API_URL` y `KV_REST_API_TOKEN`. Si conectas Upstash manualmente, configura `UPSTASH_REDIS_REST_URL` y `UPSTASH_REDIS_REST_TOKEN` en Vercel. En modo `legacy` la API usa Redis para persistir y actualizar atómicamente cada sesión.
 
 ## Fuera de alcance y validación
 
@@ -181,4 +203,4 @@ Codex ayudó a implementar la interfaz, API, reglas y pruebas. Para validar los 
 
 - Ejecuta `node --test --test-isolation=none test/*.test.ts` para ver el resultado de cada caso individual.
 - En Chromium se verificaron la vista previa con API local y la demo sin conexión en ancho móvil. El recorrido incluyó los tres días, filtros, la marca de riesgo, llegada anticipada, rechazo de atención prematura, atención al inicio y reinicio.
-- En el despliegue de `main` se verificaron lecturas y escrituras en Upstash Redis y la recuperación de una sesión anterior. Redis está conectado solo a Production. Los cambios de esta rama se probaron con almacenamiento local.
+- En el despliegue de `main` se verificaron lecturas y escrituras en Upstash Redis y la recuperación de una sesión anterior. Redis está conectado solo a Production. La transición se probó con un repositorio anterior en memoria y PostgreSQL local. En una rama de Neon se verificaron la cancelación, la aceptación concurrente de una oferta y la recuperación de la sesión.
