@@ -29,7 +29,7 @@ const { days } = Astro.props
 <dialog id="clock-dialog" aria-labelledby="clock-heading">
   <form id="clock-form" class="p-6">
     <h2 id="clock-heading" class="text-xl font-bold">Configurar simulación</h2>
-    <p class="mt-2 text-sm text-muted">Al aceptar, el reloj avanzará en tiempo real desde el segundo 00. El calendario de la agenda se mantiene independiente.</p>
+    <p class="mt-2 text-sm text-muted">Al aceptar, la agenda mostrará el día elegido y el reloj avanzará en tiempo real. Si mantienes el minuto actual, se conservan los segundos.</p>
     <div class="mt-5 grid grid-cols-2 gap-3">
       <label class="grid gap-2 text-sm font-medium">Fecha
         <select class="control" id="clock-day">
@@ -40,7 +40,7 @@ const { days } = Astro.props
         <input class="control" id="clock-time" type="time" required />
       </label>
     </div>
-    <p id="clock-forward" class="callout mt-4" hidden>En los días anteriores se cancelarán las citas sin confirmar y se marcarán como inasistencias las confirmadas sin llegada.</p>
+    <p id="clock-forward" class="callout mt-4" hidden>Al terminar cada cita, la demo cancela las agendadas y registra la inasistencia de las confirmadas sin llegada.</p>
     <label id="clock-rewind" class="callout mt-4" hidden>
       <input id="clock-confirm" type="checkbox" />
       Entiendo que al retroceder se reiniciará la demo y se limpiarán los filtros.

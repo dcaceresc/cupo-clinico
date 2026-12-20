@@ -1,6 +1,7 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { absenceTime, actions, earliestAction, initialState, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
+import { offlineSession } from './offline-session.mjs'
+import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -51,15 +52,20 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
 const pill = (status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
 const asDate = (date) => date.slice(0, 10).split('-').reverse().join('/')
 const asDateTime = date => `${asDate(date)} ${date.slice(11, 16)}`
-let state = restore()
+const localSession = offline && offlineSession(data, storageKey, availableStorage(), navigator.locks)
+let state = offline ? localSession.initial : restore()
+let serverOrigin = 0
+// El contador solo extrapola la hora recibida. Las acciones se resuelven en el servidor.
+const clockNow = () => offline ? Date.now() : serverOrigin + performance.now()
+const clockTime = () => simulatedTime(state.clock, clockNow())
 let appointmentGroup = 'scheduled'
 let showingSlots = false
 const offerDialog = $('offer-dialog')
 const dayInput = $('agenda-day')
-const today = reference.slice(0, 10)
-let selectedDay = today
+const simulatedDay = () => clockTime().slice(0, 10)
+let selectedDay
 
-function setDay(day = today) {
+function setDay(day = simulatedDay()) {
   selectedDay = day
   dayInput.value = day
   $('previous-day').disabled = day === dayInput.min
@@ -68,10 +74,10 @@ function setDay(day = today) {
 
 setDay()
 
-function params() {
+function params(day = selectedDay) {
   const query = new URLSearchParams({
-    group: appointmentGroup, page: page + 1, limit: pageSize,
-    desde: selectedDay, hasta: selectedDay,
+    group: appointmentGroup, page: day === selectedDay ? page + 1 : 1, limit: pageSize,
+    desde: day, hasta: day,
   })
   if (workspace) query.set('workspace', workspace)
   for (const id of ['specialty', 'professional', 'box', 'patient-search']) {
@@ -84,27 +90,32 @@ let page = 0
 let waitingPage = 0
 let focusedAppointment
 
+function availableStorage() {
+  try {
+    return localStorage
+  } catch {
+    return null
+  }
+}
+
 function restore() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey))
-    if (!offline) { workspace = typeof saved === 'string' ? saved : undefined; return initialState(data) }
-    if (saved && Array.isArray(saved.agenda) && Array.isArray(saved.waiting) && Array.isArray(saved.events)
-      && saved.recoveries && typeof saved.recoveries === 'object') return saved
+    if (typeof saved === 'string') workspace = saved
   } catch {
-    // La demo también funciona sin almacenamiento del navegador.
+    // Sin almacenamiento la sesión permanece en memoria.
   }
   return initialState(data)
 }
 
-function save() {
+function saveWorkspace() {
   try {
-    if (workspace || offline) {
-      localStorage.setItem(storageKey, JSON.stringify(offline ? state : workspace))
-      if (workspace) rememberWorkspace(workspace)
-    }
-    else localStorage.removeItem(storageKey)
+    if (workspace) {
+      localStorage.setItem(storageKey, JSON.stringify(workspace))
+      rememberWorkspace(workspace)
+    } else localStorage.removeItem(storageKey)
   } catch {
-    // Los cambios permanecen en memoria mientras la página siga abierta.
+    // La sesión permanece en memoria mientras la página siga abierta.
   }
 }
 
@@ -113,7 +124,6 @@ function announce(message) {
 }
 
 function change(message) {
-  save()
   render()
   announce(message)
 }
@@ -143,11 +153,14 @@ function feedback(message = '') {
 function receive(payload) {
   view = payload
   if (!offline) {
+    serverOrigin = payload.serverNow - performance.now()
     state = payload.state
     version = payload.version
     workspace = payload.workspace
   }
-  if (payload.appointment) focusedAppointment = payload.appointment
+  if (payload.appointment && payload.appointment.cita_id === focusedAppointment?.cita_id) {
+    focusedAppointment = payload.appointment
+  }
   for (const [id, values] of Object.entries(view.filters)) {
     if ($(id).options.length === 1) {
       for (const value of values) $(id).add(new Option(value, value))
@@ -162,20 +175,38 @@ async function sync() {
   $('pages-caption').textContent = 'Cargando citas…'
   $('next').disabled = $('prev').disabled = true
   try {
-    if (offline) receive(snapshot(state)(parseQuery(params())))
-    else {
-      const response = await fetch('/api/agenda?' + params())
+    const detailId = $('appointment-detail').open ? focusedAppointment.cita_id : undefined
+    const query = params()
+    const followDay = !view || selectedDay === state.clock?.day
+    if (offline) {
+      const result = await localSession.run()
+      if (id !== requestId) return
+      state = result.state
+      receive(snapshot(state)(parseQuery(query), detailId))
+    } else {
+      if (detailId) query.set('appointment', detailId)
+      const response = await fetch('/api/agenda?' + query)
       const payload = await response.json()
       if (id !== requestId) return
       if (response.status === 404 && workspace) {
         workspace = undefined
-        save()
+        saveWorkspace()
         return sync()
       }
       if (!response.ok) throw new Error(payload.message)
       receive(payload)
     }
+    // Al volver de una pestaña suspendida puede haber cambiado el día de la simulación.
+    if (followDay && selectedDay !== simulatedDay()) {
+      setDay()
+      page = 0
+      return sync()
+    }
     render()
+    if (detailId && $('appointment-detail').open) {
+      if (view.appointment) renderDetail()
+      else $('appointment-detail').close()
+    }
   } catch (error) {
     if (id !== requestId) return
     $('pages-caption').textContent = 'Agenda no disponible'
@@ -200,16 +231,20 @@ async function perform(input, trigger, fresh = false) {
   feedback()
   try {
     await loading
+    const day = input.action === 'clock' ? input.at.slice(0, 10) : undefined
+    const query = params(day)
     if (offline) {
-      const target = fresh ? initialState(data) : state
-      const changed = actions[input.action](target, input)
-      if (changed) {
-        state = target
-        receive(snapshot(state)(parseQuery(params()), input.id))
+      const result = await localSession.run(input, fresh)
+      if (!result.accepted) {
+        await sync()
+        if (result.conflict) feedback('La agenda cambió en otra pestaña. Revisa el estado actualizado.')
+        return false
       }
-      return changed
+      requestId++
+      state = result.state
+      receive(snapshot(state)(parseQuery(query), input.id))
+      return true
     }
-    const query = params()
     if (fresh) query.delete('workspace')
     const response = await fetch('/api/agenda?' + query, {
       method: 'POST',
@@ -217,12 +252,13 @@ async function perform(input, trigger, fresh = false) {
       body: JSON.stringify({ ...input, version: fresh ? 0 : version }),
     })
     const payload = await response.json()
-    if (response.status === 409) await sync()
+    if (response.status === 409 || response.status === 422) await sync()
     if (!response.ok) throw new Error(payload.message)
-    const filtersChanged = query.toString() !== params().toString()
+    const filtersChanged = !fresh && query.toString() !== params(day).toString()
     requestId++
+    const newSession = workspace !== payload.workspace
     receive(payload)
-    save()
+    if (newSession) saveWorkspace()
     if (filtersChanged) await sync()
     return true
   } catch (error) {
@@ -233,6 +269,7 @@ async function perform(input, trigger, fresh = false) {
     controls.forEach(control => { control.disabled = false })
     busy = false
     $('profile').disabled = false
+    displayTime()
   }
 }
 
@@ -507,26 +544,26 @@ function selectView(view) {
 }
 
 const clockCaption = '<p class="callout mt-4">Hora simulada · <time class="font-bold tabular-nums" data-clock></time></p>'
-const currentMinute = () => simulatedTime(state.clock).slice(0, 16)
+const currentMinute = () => clockTime().slice(0, 16)
 
 function displayTime() {
-  const time = simulatedTime(state.clock)
+  const time = clockTime()
   for (const element of document.querySelectorAll('[data-clock]')) {
     element.textContent = asDate(time) + ' ' + time.slice(11)
   }
   if (busy) return
-  const at = time.slice(0, 16)
   const buttons = $('detail').querySelectorAll('[data-status]')
   if (!buttons.length) return
   const minimum = earliestAction(state, focusedAppointment)
-  const finish = absenceTime(focusedAppointment)
+  const absenceStart = manualAbsenceStart(focusedAppointment)
+  const closeAt = automaticCloseTime(focusedAppointment)
   for (const button of buttons) {
     const status = button.dataset.status
-    button.disabled = at < minimum || (status === 'no_asistio' && at < finish)
-      || (status === 'confirmada' && at > finish)
+    button.disabled = time < minimum || (status === 'no_asistio' && time < absenceStart)
+      || (closeAt !== null && time >= closeAt)
     const label = $('btn-' + status).content.querySelector('.btn-label').textContent
-    const limit = status === 'no_asistio' ? finish : minimum
-    button.querySelector('.btn-label').textContent = at < limit ? `${label} desde ${asDateTime(limit)}` : label
+    const limit = status === 'no_asistio' ? absenceStart : minimum
+    button.querySelector('.btn-label').textContent = time < limit ? `${label} desde ${asDateTime(limit)}` : label
   }
 }
 
@@ -584,7 +621,7 @@ $('next-day').addEventListener('click', () => {
   dayInput.stepUp()
   changeDay()
 })
-$('today').addEventListener('click', () => showDay(currentMinute().slice(0, 10)))
+$('today').addEventListener('click', () => showDay(simulatedDay()))
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
 $('agenda-clear').addEventListener('click', () => {
   clearFilters('agenda')
@@ -636,27 +673,30 @@ $('reset-demo').addEventListener('click', async () => {
   })
   if (!isConfirmed) return
   await loading
-  if (!archiveSession()) return
-  workspace = undefined
-  version = 0
   feedback()
-  state = initialState(data)
+  if (offline) {
+    try {
+      const result = await localSession.run(null, true)
+      if (result.conflict) {
+        await sync()
+        feedback('La agenda cambió en otra pestaña. Revisa los cambios antes de reiniciar.')
+        return
+      }
+      state = result.state
+    } catch {
+      feedback('No se pudo guardar la sesión en el navegador.')
+      return
+    }
+  } else {
+    workspace = undefined
+    version = 0
+    state = initialState(data)
+    saveWorkspace()
+  }
   resetNavigation()
-  save()
   refresh()
   announce('Demo reiniciada.')
 })
-
-function archiveSession() {
-  if (!offline || !state.events.length) return true
-  try {
-    localStorage.setItem(storageKey + '-archive-' + Date.now(), JSON.stringify(state))
-    return true
-  } catch {
-    feedback('No se pudo archivar esta sesión en el navegador.')
-    return false
-  }
-}
 
 function resetNavigation() {
   appointmentGroup = 'scheduled'
@@ -676,8 +716,7 @@ $('detail').addEventListener('click', async (event) => {
   const status = trigger?.dataset.status
   if (!status || busy) return
   const row = focusedAppointment
-  const at = currentMinute()
-  const changed = await perform({ action: 'transition', id: row.cita_id, status, at }, trigger)
+  const changed = await perform({ action: 'transition', id: row.cita_id, status }, trigger)
   if (!changed) {
     $('detail').querySelector('.feedback').textContent = $('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.'
     return
@@ -703,7 +742,7 @@ $('offers').addEventListener('click', async (event) => {
   if (!reply || busy) return
   const id = offerDialog.dataset.slotId
   $('offer-feedback').textContent = ''
-  const changed = await perform({ action: 'respond', id, reply, at: currentMinute() }, trigger)
+  const changed = await perform({ action: 'respond', id, reply }, trigger)
   if (!changed) {
     $('offer-feedback').textContent = $('api-feedback').textContent || 'No se pudo registrar la respuesta. Revisa la hora de la oferta.'
     return
@@ -727,10 +766,10 @@ function updateClockForm() {
   const at = clockValue()
   const current = currentMinute()
   const hasSession = state.clock || state.events.length
-  const rewind = Boolean(hasSession && at < current) || state.events.some(item => item.at > at)
+  const rewind = Boolean(hasSession && at < current) || state.events.some(item => item.at.slice(0, 16) > at)
   $('clock-rewind').hidden = !rewind
   $('clock-confirm').required = rewind
-  $('clock-forward').hidden = at.slice(0, 10) <= current.slice(0, 10)
+  $('clock-forward').hidden = !rewind && (!view.nextCloseAt || at < view.nextCloseAt)
   return rewind
 }
 
@@ -757,21 +796,18 @@ $('clock-form').addEventListener('submit', async event => {
   if (busy) return
   const fresh = updateClockForm()
   if (fresh && !$('clock-confirm').reportValidity()) return
-  if (fresh && !archiveSession()) {
-    $('clock-feedback').textContent = $('api-feedback').textContent
-    return
-  }
   const changed = await perform({ action: 'clock', at: clockValue() }, $('clock-apply'), fresh)
   if (!changed) {
     $('clock-feedback').textContent = $('api-feedback').textContent || 'No se pudo ajustar el reloj.'
     return
   }
   clockDialog.close()
+  setDay()
   if (fresh) {
     resetNavigation()
     refresh()
-  }
-  change('Reloj actualizado.')
+    announce('Reloj actualizado.')
+  } else change('Reloj actualizado.')
 })
 
 let retryAfter = 0
@@ -780,19 +816,22 @@ async function tick() {
   displayTime()
   if (busy || !view || Date.now() < retryAfter) return
   const at = currentMinute()
-  if (at.startsWith(state.clock.day) && !view.slots.some(row => row.fecha_hora <= at)) return
+  const closing = view.nextCloseAt && view.nextCloseAt <= at
+  if (!closing && at.startsWith(state.clock.day) && !view.slots.some(row => row.fecha_hora <= at)) return
   const expiringOffer = offerDialog.open && view.slots.some(row => row.cita_id === offerDialog.dataset.slotId && row.fecha_hora <= at)
+  const followDay = selectedDay === state.clock.day && !at.startsWith(selectedDay)
   const detailOpen = $('appointment-detail').open
   const id = detailOpen ? focusedAppointment.cita_id : undefined
   if (await perform({ action: 'tick', id }, $('simulation-clock'))) {
     change('Agenda actualizada según la hora simulada.')
+    if (followDay && selectedDay !== simulatedDay()) showDay(simulatedDay())
     if (expiringOffer) showOutcome('La oferta venció al comenzar la cita.')
     if (detailOpen && $('appointment-detail').open) renderDetail()
   } else retryAfter = Date.now() + 10_000
 }
 
 function scheduleTick() {
-  const elapsed = state.clock ? Math.max(0, Date.now() - state.clock.startedAt) : 0
+  const elapsed = state.clock ? Math.max(0, clockNow() - state.clock.startedAt) : 0
   setTimeout(() => {
     tick()
     scheduleTick()
@@ -804,5 +843,9 @@ refresh()
 loading.then(tick)
 scheduleTick()
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) tick()
+  if (!document.hidden && !busy && (offline || workspace)) refresh()
+})
+
+if (offline) window.addEventListener('storage', event => {
+  if (event.key === storageKey && !busy) refresh()
 })
