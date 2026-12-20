@@ -110,16 +110,16 @@ test('R5/R6: record unanswered calls and prevent room conflicts', () => {
   assert.equal(original(state, id + '-R'), undefined)
 })
 
-test('R2: default to the appointment end for a no-show when the demo starts early', () => {
+test('R2: record a no-show at the exact end and reject earlier attempts', () => {
   for (const status of ['agendada', 'confirmada']) {
     const state = initialState(data)
     const row = original(state, 'CIT-0049')
     row.estado = status
-    assert.equal(absenceTime(row, '2026-12-16 14:05'), '2026-12-16 14:05')
+    assert.equal(transition(state, row.cita_id, 'no_asistio', '2026-12-16 14:29'), false)
     assert.equal(transition(state, row.cita_id, 'no_asistio', row.fecha_hora), false)
-    const at = absenceTime(row, reference)
+    const at = absenceTime(row)
     assert.equal(at, '2026-12-16 14:30')
-    assert.equal(transition(state, row.cita_id, 'no_asistio', at), true)
+    assert.equal(transition(state, row.cita_id, 'no_asistio', '2026-12-16 15:00'), true)
     assert.equal(state.events[0].at, at)
     assert.deepEqual(state.recoveries, {})
   }

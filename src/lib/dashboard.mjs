@@ -1,6 +1,6 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
-import { absenceTime, reference, initialState, earliestAction, respond, routes, statusLabels, transition, waitingOrder } from './agenda.mjs'
+import { absenceTime, actions, earliestAction, initialState, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -189,10 +189,11 @@ function refresh() {
   loading = sync()
 }
 
-async function perform(input, trigger) {
-  if (busy || $('profile').value !== 'secretaria') return false
+async function perform(input, trigger, fresh = false) {
+  const clockChange = ['clock', 'tick'].includes(input.action)
+  if (busy || (!clockChange && $('profile').value !== 'secretaria')) return false
   busy = true
-  const controls = trigger.closest('dialog').querySelectorAll('button:enabled, input:enabled')
+  const controls = trigger.closest('dialog')?.querySelectorAll('button:enabled, input:enabled, select:enabled') ?? []
   trigger.setAttribute('aria-busy', 'true')
   controls.forEach(control => { control.disabled = true })
   $('profile').disabled = true
@@ -200,17 +201,20 @@ async function perform(input, trigger) {
   try {
     await loading
     if (offline) {
-      const changed = input.action === 'respond'
-        ? respond(state, input.id, input.reply, input.at)
-        : transition(state, input.id, input.status, input.at)
-      if (changed) receive(snapshot(state)(parseQuery(params()), input.id))
+      const target = fresh ? initialState(data) : state
+      const changed = actions[input.action](target, input)
+      if (changed) {
+        state = target
+        receive(snapshot(state)(parseQuery(params()), input.id))
+      }
       return changed
     }
     const query = params()
+    if (fresh) query.delete('workspace')
     const response = await fetch('/api/agenda?' + query, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ...input, version }),
+      body: JSON.stringify({ ...input, version: fresh ? 0 : version }),
     })
     const payload = await response.json()
     if (response.status === 409) await sync()
@@ -275,12 +279,12 @@ function renderOffers() {
   const body = `<div class="callout" role="status">
       <strong>Oferta en curso · ${esc(finalOffer.paciente_id)}</strong>
       <p>Prioridad ${esc(finalOffer.priority.toLowerCase())} · Ingreso ${asDate(esc(finalOffer.entered))}</p></div>
-      <label class="date-field">Fecha y hora de respuesta
-      <input id="reply-time" required type="datetime-local" value="${esc(finalOffer.at.replace(' ', 'T'))}" min="${esc(finalOffer.at.replace(' ', 'T'))}" max="${esc(appointment.fecha_hora.replace(' ', 'T'))}"></label>
+      ${clockCaption}
       <div class="reply-actions">${$('reply-buttons').innerHTML}</div>`
   $('offers').innerHTML = `
     <div class="flex items-center gap-3 py-4"><span class="metric-icon">${icon('clock')}</span><div><strong>${asDate(appointment.fecha_hora)} · ${esc(appointment.fecha_hora.slice(11))} · ${esc(appointment.especialidad)}</strong><small>${esc(id)} · Box ${esc(appointment.box)} · ${esc(appointment.duracion_min)} min</small></div></div>
     ${body}`
+  displayTime()
 }
 
 function selectSlots(active) {
@@ -453,6 +457,8 @@ for (const [name, draw] of Object.entries({ reminders: renderReminders, history:
 
 function render() {
   if (!view) return
+  $('simulation-clock').disabled = false
+  displayTime()
   renderAgenda()
   updateSlots()
   if (offerDialog.open) renderOffers()
@@ -500,33 +506,43 @@ function selectView(view) {
 
 }
 
-function updateAbsenceAction() {
-  const button = $('detail').querySelector('[data-status="no_asistio"]')
-  if (!button) return
-  const selected = $('action-time').value.replace('T', ' ')
-  const at = absenceTime(focusedAppointment, selected)
-  const label = $('btn-no_asistio').content.querySelector('.btn-label').textContent
-  button.querySelector('.btn-label').textContent = at !== selected
-    ? `${label} al finalizar · ${asDate(at)} ${at.slice(11)}`
-    : label
+const clockCaption = '<p class="callout mt-4">Hora simulada · <time class="font-bold tabular-nums" data-clock></time></p>'
+const currentMinute = () => simulatedTime(state.clock).slice(0, 16)
+
+function displayTime() {
+  const time = simulatedTime(state.clock)
+  for (const element of document.querySelectorAll('[data-clock]')) {
+    element.textContent = asDate(time) + ' ' + time.slice(11)
+  }
+  if (busy) return
+  const at = time.slice(0, 16)
+  const buttons = $('detail').querySelectorAll('[data-status]')
+  if (!buttons.length) return
+  const minimum = earliestAction(state, focusedAppointment)
+  const finish = absenceTime(focusedAppointment)
+  for (const button of buttons) {
+    const status = button.dataset.status
+    button.disabled = at < minimum || (status === 'no_asistio' && at < finish)
+      || (status === 'confirmada' && at > finish)
+    const label = $('btn-' + status).content.querySelector('.btn-label').textContent
+    const limit = status === 'no_asistio' ? finish : minimum
+    button.querySelector('.btn-label').textContent = at < limit ? `${label} desde ${asDateTime(limit)}` : label
+  }
 }
 
 function renderDetail(feedback = '') {
   const row = focusedAppointment
   const date = row.fecha_hora
-  const actions = routes[row.estado] || []
+  const statuses = routes[row.estado] || []
   const flags = row.risk ? '<p class="callout late"><strong>Riesgo de inasistencia</strong><br>Dos o más faltas en los últimos 90 días.</p>' : ''
-  const start = earliestAction(state, row).replace(' ', 'T')
   $('detail').innerHTML = `<div class="detail-body p-6"><p class="eyebrow">${esc(row.cita_id)} · ${esc(row.centro_id)}</p><h3>${esc(row.especialidad)}</h3><p>${asDate(esc(date))} · ${esc(date.slice(11))} · Box ${esc(row.box)} · ${esc(row.paciente_id)}</p>
     ${pill(row.estado)}${flags}
-    ${actions.length ? `<label class="date-field">Fecha y hora del registro
-      <input id="action-time" required type="datetime-local" value="${start}" min="${start}"></label>` : ''}
-    ${actions.length ? `<div class="detail-actions">${actions.map(status => actionButton(status)).join('')}</div>` : ''}
+    ${statuses.length ? clockCaption : ''}
+    ${statuses.length ? `<div class="detail-actions">${statuses.map(status => actionButton(status)).join('')}</div>` : ''}
     <p class="feedback" role="status">${esc(feedback)}</p></div>`
-  updateAbsenceAction()
+  displayTime()
 }
 
-$('detail').addEventListener('input', updateAbsenceAction)
 $('appointment-detail').addEventListener('cancel', event => {
   if (busy) event.preventDefault()
 })
@@ -568,7 +584,7 @@ $('next-day').addEventListener('click', () => {
   dayInput.stepUp()
   changeDay()
 })
-$('today').addEventListener('click', () => showDay(today))
+$('today').addEventListener('click', () => showDay(currentMinute().slice(0, 10)))
 for (const id of ['specialty', 'professional', 'box']) $(id).addEventListener('change', () => { page = 0; refresh() })
 $('agenda-clear').addEventListener('click', () => {
   clearFilters('agenda')
@@ -620,26 +636,34 @@ $('reset-demo').addEventListener('click', async () => {
   })
   if (!isConfirmed) return
   await loading
-  if (offline && state.events.length) {
-    try {
-      localStorage.setItem(storageKey + '-archive-' + Date.now(), JSON.stringify(state))
-    } catch {
-      feedback('No se pudo archivar esta sesión en el navegador.')
-      return
-    }
-  }
+  if (!archiveSession()) return
   workspace = undefined
   version = 0
   feedback()
   state = initialState(data)
-  appointmentGroup = 'scheduled'
-  setDay()
-  for (const name of ['agenda', 'waiting', 'history', 'reminders']) clearFilters(name)
-  selectProfile()
+  resetNavigation()
   save()
   refresh()
   announce('Demo reiniciada.')
 })
+
+function archiveSession() {
+  if (!offline || !state.events.length) return true
+  try {
+    localStorage.setItem(storageKey + '-archive-' + Date.now(), JSON.stringify(state))
+    return true
+  } catch {
+    feedback('No se pudo archivar esta sesión en el navegador.')
+    return false
+  }
+}
+
+function resetNavigation() {
+  appointmentGroup = 'scheduled'
+  setDay()
+  for (const name of ['agenda', 'waiting', 'history', 'reminders']) clearFilters(name)
+  selectProfile()
+}
 $('rows').addEventListener('click', (event) => {
   const button = event.target.closest('[data-appointment]')
   if (!button) return
@@ -652,23 +676,7 @@ $('detail').addEventListener('click', async (event) => {
   const status = trigger?.dataset.status
   if (!status || busy) return
   const row = focusedAppointment
-  const field = $('action-time')
-  if (field.validity.rangeUnderflow) {
-    const minimum = field.min.replace('T', ' ')
-    const reason = status === 'atendida'
-      ? 'La atención debe registrarse desde el inicio programado y después de la llegada o en el mismo minuto.'
-      : 'El registro no puede ser anterior a la creación o al último cambio de la cita.'
-    $('detail').querySelector('.feedback').textContent = `${reason} Hora mínima: ${asDate(minimum)} ${minimum.slice(11)}.`
-    return
-  }
-  if (!field.reportValidity()) return
-  const selected = field.value.replace('T', ' ')
-  const at = status === 'no_asistio' ? absenceTime(row, selected) : selected
-  if (status === 'no_asistio' && at <= row.fecha_hora) {
-    $('detail').querySelector('.feedback').textContent =
-      `La cita comienza el ${asDate(row.fecha_hora)} a las ${row.fecha_hora.slice(11)}. Selecciona una hora posterior al inicio de la cita.`
-    return
-  }
+  const at = currentMinute()
   const changed = await perform({ action: 'transition', id: row.cita_id, status, at }, trigger)
   if (!changed) {
     $('detail').querySelector('.feedback').textContent = $('api-feedback').textContent || 'El estado de la cita o el horario no permite este cambio.'
@@ -693,11 +701,9 @@ $('offers').addEventListener('click', async (event) => {
   const trigger = event.target.closest('[data-reply]')
   const reply = trigger?.dataset.reply
   if (!reply || busy) return
-  const time = $('reply-time')
-  if (!time.reportValidity()) return
   const id = offerDialog.dataset.slotId
   $('offer-feedback').textContent = ''
-  const changed = await perform({ action: 'respond', id, reply, at: time.value.replace('T', ' ') }, trigger)
+  const changed = await perform({ action: 'respond', id, reply, at: currentMinute() }, trigger)
   if (!changed) {
     $('offer-feedback').textContent = $('api-feedback').textContent || 'No se pudo registrar la respuesta. Revisa la hora de la oferta.'
     return
@@ -714,5 +720,89 @@ $('offers').addEventListener('click', async (event) => {
   else if (view.slots.length) $('slots-tab').focus({ preventScroll: true })
   else $('patient-search').focus({ preventScroll: true })
 })
+const clockDialog = $('clock-dialog')
+const clockValue = () => $('clock-day').value + ' ' + $('clock-time').value
+
+function updateClockForm() {
+  const at = clockValue()
+  const current = currentMinute()
+  const hasSession = state.clock || state.events.length
+  const rewind = Boolean(hasSession && at < current) || state.events.some(item => item.at > at)
+  $('clock-rewind').hidden = !rewind
+  $('clock-confirm').required = rewind
+  $('clock-forward').hidden = at.slice(0, 10) <= current.slice(0, 10)
+  return rewind
+}
+
+$('simulation-clock').addEventListener('click', () => {
+  if (busy) return
+  const at = currentMinute()
+  $('clock-day').value = at.slice(0, 10)
+  $('clock-time').value = at.slice(11)
+  $('clock-confirm').checked = false
+  $('clock-feedback').textContent = ''
+  updateClockForm()
+  clockDialog.showModal()
+})
+$('clock-form').addEventListener('input', event => {
+  if (event.target !== $('clock-confirm')) $('clock-confirm').checked = false
+  updateClockForm()
+})
+$('clock-cancel').addEventListener('click', () => clockDialog.close())
+clockDialog.addEventListener('cancel', event => {
+  if (busy) event.preventDefault()
+})
+$('clock-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  if (busy) return
+  const fresh = updateClockForm()
+  if (fresh && !$('clock-confirm').reportValidity()) return
+  if (fresh && !archiveSession()) {
+    $('clock-feedback').textContent = $('api-feedback').textContent
+    return
+  }
+  const changed = await perform({ action: 'clock', at: clockValue() }, $('clock-apply'), fresh)
+  if (!changed) {
+    $('clock-feedback').textContent = $('api-feedback').textContent || 'No se pudo ajustar el reloj.'
+    return
+  }
+  clockDialog.close()
+  if (fresh) {
+    resetNavigation()
+    refresh()
+  }
+  change('Reloj actualizado.')
+})
+
+let retryAfter = 0
+async function tick() {
+  if (!state.clock) return
+  displayTime()
+  if (busy || !view || Date.now() < retryAfter) return
+  const at = currentMinute()
+  if (at.startsWith(state.clock.day) && !view.slots.some(row => row.fecha_hora <= at)) return
+  const expiringOffer = offerDialog.open && view.slots.some(row => row.cita_id === offerDialog.dataset.slotId && row.fecha_hora <= at)
+  const detailOpen = $('appointment-detail').open
+  const id = detailOpen ? focusedAppointment.cita_id : undefined
+  if (await perform({ action: 'tick', id }, $('simulation-clock'))) {
+    change('Agenda actualizada según la hora simulada.')
+    if (expiringOffer) showOutcome('La oferta venció al comenzar la cita.')
+    if (detailOpen && $('appointment-detail').open) renderDetail()
+  } else retryAfter = Date.now() + 10_000
+}
+
+function scheduleTick() {
+  const elapsed = state.clock ? Math.max(0, Date.now() - state.clock.startedAt) : 0
+  setTimeout(() => {
+    tick()
+    scheduleTick()
+  }, 1000 - elapsed % 1000)
+}
+
 selectProfile()
 refresh()
+loading.then(tick)
+scheduleTick()
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) tick()
+})

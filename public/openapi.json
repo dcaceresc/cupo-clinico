@@ -36,7 +36,7 @@
       "post": {
         "tags": ["Agenda"],
         "operationId": "registrarAccion",
-        "summary": "Registrar un cambio de estado o una respuesta de oferta",
+        "summary": "Actualizar la simulación, una cita o una oferta",
         "description": "La primera acción, sin workspace y con version 0, crea una sesión y devuelve su UUID. Copia workspace y version de la respuesta para continuar en esa sesión. El ejemplo de Cardiología crea la primera oferta a PAC-022. Para el ejemplo de rechazo, usa la sesión devuelta por esa cancelación y su versión vigente.",
         "requestBody": {
           "required": true,
@@ -44,12 +44,18 @@
             "application/json": {
               "schema": {
                 "oneOf": [
+                  { "$ref": "#/components/schemas/ConfigurarReloj" },
+                  { "$ref": "#/components/schemas/ActualizarReloj" },
                   { "$ref": "#/components/schemas/Cancelacion" },
                   { "$ref": "#/components/schemas/Transicion" },
                   { "$ref": "#/components/schemas/RespuestaOferta" }
                 ]
               },
               "examples": {
+                "configurarReloj": {
+                  "summary": "Iniciar la simulación el día 17",
+                  "value": { "action": "clock", "at": "2026-12-17 08:55", "version": 0 }
+                },
                 "cancelarCardiologia": {
                   "summary": "Cancelar Cardiología con 65 minutos de anticipación",
                   "value": { "action": "cancel", "id": "CIT-0068", "at": "2026-12-17 08:55", "version": 0 }
@@ -120,6 +126,14 @@
             "type": "object",
             "required": ["agenda", "waiting", "recoveries", "events"],
             "properties": {
+              "clock": {
+                "type": "object",
+                "properties": {
+                  "at": { "$ref": "#/components/schemas/HoraSimulada" },
+                  "startedAt": { "type": "integer", "description": "Instante de inicio en milisegundos desde la época Unix." },
+                  "day": { "type": "string", "format": "date", "description": "Último día procesado." }
+                }
+              },
               "agenda": { "type": "array", "items": { "$ref": "#/components/schemas/Cita" } },
               "waiting": { "type": "array", "items": { "$ref": "#/components/schemas/PacienteEnEspera" } },
               "recoveries": { "type": "object", "description": "Episodios de recuperación indexados por identificador de cita.", "additionalProperties": { "$ref": "#/components/schemas/Recuperacion" } },
@@ -189,6 +203,26 @@
           "actor": { "$ref": "#/components/schemas/Secretaria" }
         }
       },
+      "ConfigurarReloj": {
+        "type": "object",
+        "description": "Inicia o adelanta el reloj entre el 16 y el 18 de diciembre de 2026. Para retroceder crea otra sesión.",
+        "required": ["action", "at", "version"],
+        "properties": {
+          "action": { "const": "clock" },
+          "at": { "$ref": "#/components/schemas/HoraSimulada" },
+          "version": { "$ref": "#/components/schemas/Version" }
+        }
+      },
+      "ActualizarReloj": {
+        "type": "object",
+        "description": "Procesa cambios de día y ofertas vencidas sin reiniciar el reloj.",
+        "required": ["action", "version"],
+        "properties": {
+          "action": { "const": "tick" },
+          "id": { "type": "string", "description": "Cita opcional para actualizar el detalle abierto." },
+          "version": { "$ref": "#/components/schemas/Version" }
+        }
+      },
       "Cancelacion": {
         "type": "object",
         "required": ["action", "id", "at", "version"],
@@ -200,6 +234,7 @@
         }
       },
       "Transicion": {
+        "description": "La inasistencia se permite desde el fin de la cita y se registra a esa hora.",
         "type": "object",
         "required": ["action", "id", "at", "version", "status"],
         "properties": {

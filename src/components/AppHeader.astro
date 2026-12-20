@@ -3,12 +3,16 @@ import UCChristus from '../assets/uc-christus.svg'
 import Button from './ui/Button.astro'
 import Icon from './ui/Icon.astro'
 import IconButton from './ui/IconButton.astro'
+const { days } = Astro.props
 ---
 <header class="app-header bg-panel">
   <div class="page-width">
     <UCChristus class="institution" role="img" aria-label="UC CHRISTUS" />
     <strong class="text-base tracking-tight text-accent sm:text-2xl">Cupo Clínico</strong>
     <div class="profile-controls">
+      <button id="simulation-clock" class="btn btn-secondary-outline tabular-nums" aria-haspopup="dialog" title="Configurar simulación" disabled>
+        <Icon name="clock-outline" /><span class="sr-only">Configurar simulación</span><time data-clock></time>
+      </button>
       <Button id="reset-demo" action="session" />
       <label class="select-field"><span class="max-[26rem]:sr-only">Perfil</span>
         <select id="profile" aria-label="Perfil de usuario">
@@ -22,3 +26,29 @@ import IconButton from './ui/IconButton.astro'
     </div>
   </div>
 </header>
+<dialog id="clock-dialog" aria-labelledby="clock-heading">
+  <form id="clock-form" class="p-6">
+    <h2 id="clock-heading" class="text-xl font-bold">Configurar simulación</h2>
+    <p class="mt-2 text-sm text-muted">Al aceptar, el reloj avanzará en tiempo real desde el segundo 00. El calendario de la agenda se mantiene independiente.</p>
+    <div class="mt-5 grid grid-cols-2 gap-3">
+      <label class="grid gap-2 text-sm font-medium">Fecha
+        <select class="control" id="clock-day">
+          {days.map(day => <option value={day}>{day.split('-').reverse().join('/')}</option>)}
+        </select>
+      </label>
+      <label class="grid gap-2 text-sm font-medium">Hora
+        <input class="control" id="clock-time" type="time" required />
+      </label>
+    </div>
+    <p id="clock-forward" class="callout mt-4" hidden>En los días anteriores se cancelarán las citas sin confirmar y se marcarán como inasistencias las confirmadas sin llegada.</p>
+    <label id="clock-rewind" class="callout mt-4" hidden>
+      <input id="clock-confirm" type="checkbox" />
+      Entiendo que al retroceder se reiniciará la demo y se limpiarán los filtros.
+    </label>
+    <p id="clock-feedback" class="feedback" role="status"></p>
+    <div class="mt-5 flex justify-end gap-3">
+      <Button id="clock-cancel" action="cancel" />
+      <Button id="clock-apply" type="submit" action="accepted" label="Aceptar" />
+    </div>
+  </form>
+</dialog>

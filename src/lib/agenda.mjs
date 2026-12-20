@@ -1,4 +1,6 @@
 export const reference = '2026-12-16 12:00'
+const firstMinute = '2026-12-16 00:00'
+const lastMinute = '2026-12-18 23:59'
 export const priority = { Alta: 0, Media: 1, Baja: 2 }
 const occupiesTime = (row) => !['cancelada', 'no_asistio'].includes(row.estado)
 const actor = 'Secretaria'
@@ -14,9 +16,14 @@ const minute = 60_000
 export const stamp = (value) => Date.parse(value.replace(' ', 'T') + (value.length === 10 ? 'T00:00Z' : 'Z'))
 const end = (appointment) => stamp(appointment.fecha_hora) + appointment.duracion_min * minute
 
-export function absenceTime(appointment, selected) {
-  if (selected !== reference || selected > appointment.fecha_hora) return selected
-  return new Date(end(appointment)).toISOString().slice(0, 16).replace('T', ' ')
+const localTime = milliseconds => new Date(milliseconds).toISOString().slice(0, 19).replace('T', ' ')
+export const absenceTime = appointment => localTime(end(appointment)).slice(0, 16)
+
+// El tiempo transcurrido permite recuperar los segundos al recargar o volver de una pestaña suspendida.
+export function simulatedTime(clock, now = Date.now()) {
+  if (!clock) return reference + ':00'
+  const elapsed = Math.max(0, now - clock.startedAt)
+  return localTime(Math.min(stamp(clock.at) + elapsed, stamp(lastMinute) + 59_000))
 }
 
 export function initialState(data) {
@@ -66,14 +73,14 @@ function validTime(at) {
   return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/.test(at)
     && Number.isFinite(stamp(at))
     && new Date(stamp(at)).toISOString().slice(0, 16).replace('T', ' ') === at
-    && stamp(at) >= stamp(reference)
+    && at >= firstMinute
 }
 
 export function earliestAction(state, appointment) {
   const id = appointment.cita_id
   // La aceptación se registra en la cita cancelada, incluso en reemplazos sucesivos.
   const parent = id.endsWith('-R') && state.recoveries[id.slice(0, -2)]
-  let minimum = parent?.offers?.at(-1)?.respondedAt ?? reference
+  let minimum = parent?.offers?.at(-1)?.respondedAt ?? firstMinute
   if (appointment.estado === 'llego' && appointment.fecha_hora > minimum) minimum = appointment.fecha_hora
   return state.events.reduce((latest, event) =>
     event.appointment === id && event.at > latest ? event.at : latest, minimum)
@@ -164,8 +171,50 @@ export function transition(state, id, next, at) {
   const appointment = state.agenda.find((row) => row.cita_id === id)
   if (!routes[appointment?.estado]?.includes(next) || !validTime(at) || at < earliestAction(state, appointment)) return false
   if (next === 'cancelada') return cancel(state, id, at)
-  if (next === 'no_asistio' && stamp(at) <= stamp(appointment.fecha_hora)) return false
+  if (next === 'confirmada' && at > absenceTime(appointment)) return false
+  if (next === 'no_asistio') {
+    const finish = absenceTime(appointment)
+    if (at < finish || finish < earliestAction(state, appointment)) return false
+    at = finish
+  }
   appointment.estado = next
   event(state, appointment, at, statusLabels[next], appointment.paciente_id)
   return true
+}
+
+export function configureClock(state, at, now = Date.now()) {
+  if (!validTime(at) || at > lastMinute || (state.clock && at < simulatedTime(state.clock, now).slice(0, 16))
+    || state.events.some(item => item.at > at)) return false
+
+  state.clock = { at, startedAt: now }
+  return advanceClock(state, now)
+}
+
+// El cierre de días anteriores es una política de la demo. No genera cupos ni cancelaciones tardías.
+export function advanceClock(state, now = Date.now()) {
+  if (!state.clock) return false
+  const at = simulatedTime(state.clock, now).slice(0, 16)
+  const day = at.slice(0, 10)
+  for (const row of state.agenda) {
+    if (state.recoveries[row.cita_id]?.status === 'open' && row.fecha_hora <= at) {
+      discardOffer(state, row, state.recoveries[row.cita_id], row.fecha_hora)
+    }
+    if (row.fecha_hora.slice(0, 10) >= day) continue
+    if (row.estado === 'agendada') {
+      row.estado = 'cancelada'
+      event(state, row, absenceTime(row), 'Cita sin confirmar al cierre del día', row.paciente_id)
+    } else if (row.estado === 'confirmada') {
+      transition(state, row.cita_id, 'no_asistio', at)
+    }
+  }
+  state.clock.day = day
+  return true
+}
+
+export const actions = {
+  tick: state => advanceClock(state),
+  clock: (state, input) => configureClock(state, input.at),
+  cancel: (state, input) => cancel(state, input.id, input.at),
+  respond: (state, input) => respond(state, input.id, input.reply, input.at),
+  transition: (state, input) => transition(state, input.id, input.status, input.at),
 }
