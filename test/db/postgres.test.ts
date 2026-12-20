@@ -634,3 +634,36 @@ test('R1: discard the initial appointment when an automatic closure precedes arr
   assert.equal(record?.state.agenda.find(item => item.cita_id === id)?.estado, 'no_asistio')
   assert.equal(record?.state.events.filter(event => event.appointment === id).length, 1)
 })
+
+test('R1/R5: return the committed clock and newest events after transitions and replies', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const service = await postgresService(db, () => 0)
+  const actions: AgendaMutation[] = [
+    { action: 'clock', at: '2026-12-17 08:55', version: 0 },
+    { action: 'transition', id: 'CIT-0054', status: 'confirmada', version: 1 },
+    { action: 'transition', id: 'CIT-0054', status: 'llego', version: 2 },
+    { ...cancel, version: 3 },
+    { action: 'reply', id, patient: 'PAC-022', reply: 'rejected', version: 4 },
+    { action: 'reply', id, patient: 'PAC-014', reply: 'accepted', version: 5 },
+  ]
+  for (const action of actions) {
+    const result = await service.mutate(key, action, action.version === 0)
+    if (action.action === 'clock') continue
+    assert.ok(typeof result !== 'string' && 'newEvents' in result && result.newEvents?.length, JSON.stringify(action))
+    const clock = await postgresResource(db, key, query('clock'), 0)
+    const history = await postgresResource(db, key, query('events', '', action.id), 0)
+    assert.ok(clock && clock !== 'expired')
+    assert.deepEqual(result.clockView, clock.data)
+    assert.ok(
+      history &&
+        history !== 'expired' &&
+        typeof history.data === 'object' &&
+        'items' in history.data &&
+        Array.isArray(history.data.items),
+    )
+    assert.deepEqual(result.newEvents, history.data.items.slice(0, result.newEvents.length))
+  }
+})

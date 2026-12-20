@@ -23,6 +23,9 @@ export type Change = Exclude<AgendaMutation, { action: 'offer' }>
 export type Outcome = Session & {
   recovery?: Recovery['status'] | null
   pendingOffer?: Resources['offers']['items'][number]
+  cita_id?: string
+  estado?: AgendaRow['estado']
+  newEvents?: AgendaState['events']
   clockView?: ClockView
   offer?: { id: string; paciente_id: string } | null
 }

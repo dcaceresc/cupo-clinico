@@ -7,7 +7,16 @@ export function agendaOperations(
     workspace: string,
     input?: AgendaMutation,
     create?: boolean,
-  ) => Promise<Failure | { state: AgendaState; version: number; serverNow: number; clockView?: ClockView }>,
+  ) => Promise<
+    | Failure
+    | {
+        state: AgendaState
+        version: number
+        serverNow: number
+        clockView?: ClockView
+        newEvents?: AgendaState['events']
+      }
+  >,
 ) {
   async function mutate(workspace: string, mutation: AgendaMutation, create = false) {
     const result = await resolve(workspace, mutation, create)
@@ -27,6 +36,7 @@ export function agendaOperations(
       recovery: recovery?.status ?? null,
       offer,
       ...(offer && last ? { pendingOffer: { ...last, ...offer, cita_id: id } } : {}),
+      ...(result.newEvents ? { newEvents: result.newEvents } : {}),
       ...(result.clockView ? { clockView: result.clockView } : {}),
       replacement: recovery?.status === 'assigned' ? id + '-R' : null,
     }

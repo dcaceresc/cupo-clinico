@@ -168,7 +168,7 @@ En una sesión existente solo se envía la versión actual en el cuerpo, por eje
 }
 ```
 
-El navegador conserva el nuevo UUID y limpia la caché al cambiar de sesión. Vuelve a consultar el reloj y carga las vistas activas con la nueva clave. La cita sale de Agendadas y aparece en Confirmadas. El detalle queda abierto y muestra el resultado.
+El navegador conserva el nuevo UUID. Cuando la primera transición crea una sesión a partir de la plantilla, puede reutilizar sus vistas activas bajo la clave nueva. Si el usuario reinicia o cambia a otra sesión, se descarta la caché anterior. La cita sale de Agendadas y aparece en Confirmadas. El detalle queda abierto y muestra el resultado.
 
 **Coste de una confirmación posterior.** En una sesión existente sin cierres pendientes, el servicio recibe dos filas de PostgreSQL. La primera contiene la versión y la segunda reúne los datos de sincronización y la cita con sus antecedentes. Este recuento excluye las consultas posteriores de React.
 
@@ -217,7 +217,7 @@ La selección se hace en el servidor. Busca el mismo centro y especialidad, excl
 
 El ejemplo muestra los campos obligatorios. Cuando se genera una oferta, `pendingOffer` incluye además su prioridad, fecha de ingreso, hora y actor. Si no hubo otros vencimientos, `clockView` contiene el reloj, la hora simulada, el próximo cierre y la cantidad de cupos pendientes. Ambos campos son opcionales.
 
-React publica la versión confirmada, actualiza la ficha, guarda la oferta en la caché de esa sesión y abre [el diálogo de oferta](../src/components/offers/OfferDialog.tsx). La agenda se actualiza en segundo plano. Si el contador indica un solo cupo, la pestaña de cupos utiliza la oferta confirmada y los datos del horario. Si hay varios se consulta la página ordenada en PostgreSQL. Al rechazar o registrar una llamada sin respuesta se puede mostrar al siguiente paciente por la misma vía.
+React publica la versión confirmada, actualiza la ficha, guarda la oferta en la caché de esa sesión y abre [el diálogo de oferta](../src/components/offers/OfferDialog.tsx). Si hay que completar la página de agenda con otra fila, se solicita en segundo plano. Si el contador indica un solo cupo, la pestaña de cupos utiliza la oferta confirmada y los datos del horario. Si hay varios se consulta la página ordenada en PostgreSQL. Al rechazar o registrar una llamada sin respuesta se puede mostrar al siguiente paciente por la misma vía.
 
 Si faltan datos o ya hay otro cierre pendiente, el controlador vuelve a sincronizar el reloj. El diálogo puede recuperar la cita y solicitar `GET /api/v1/offers?appointment=CIT-0053&reply=pending&page=1&limit=1` con el mismo `workspace`.
 
@@ -288,7 +288,11 @@ Los cierres pueden afectar citas fuera de la página visible. Se ejecutan al pro
 
 ## 8. Por qué aparecen más solicitudes después de guardar
 
-La respuesta de escritura es un resumen. El controlador bloquea acciones simultáneas en esa pantalla, espera el resultado y marca como desactualizadas las consultas afectadas. Si recibe la oferta y el reloj vigentes junto con la escritura, usa esos datos directamente. Las vistas activas vuelven a pedir sus datos. Las demás se actualizan cuando vuelven a usarse.
+Al confirmar, registrar la llegada o cancelar, el detalle muestra el estado solicitado como provisional. Mientras la escritura está en curso se bloquean nuevas acciones y la caché conserva los datos confirmados. Si falla, se retira el estado provisional y se sincroniza la sesión. Los cupos y sus destinatarios solo aparecen tras la respuesta del servidor.
+
+El controlador utiliza los campos opcionales `clockView` y `newEvents` junto con el estado confirmado para actualizar el reloj, la ficha y la primera página del historial. Si la versión coincide y la página de agenda puede quedar completa, actualiza también las filas y los contadores en memoria. Cuando falta una fila, un reemplazo puede entrar en el filtro o hay otras páginas del historial visibles, pide al servidor las vistas pendientes. Si faltan datos de sincronización, hay cierres o se reasignan otras ofertas, vuelve a consultar el reloj.
+
+La tabla indica los recursos que se invalidan. Solo se recargan las vistas activas que siguen desactualizadas después de aplicar la respuesta.
 
 | Cambio en la misma sesión | Consultas que se marcan para actualizar |
 | --- | --- |

@@ -1,5 +1,20 @@
 # Calidad y rendimiento de la agenda
 
+## Medir una solicitud en desarrollo
+
+Con `pnpm dev` o `pnpm dev:neon`, abre la pestaña Red del navegador, filtra por `/api/v1/` y selecciona una petición. El encabezado de respuesta `Server-Timing` indica duraciones en milisegundos. La vista previa y la compilación de producción omiten estas métricas.
+
+| Métrica | Qué incluye |
+| --- | --- |
+| `total` | Tiempo dentro del middleware de la API hasta obtener la respuesta |
+| `body` | Lectura y decodificación del JSON de entrada |
+| `read` | Lectura del recurso, incluida la sincronización que requiera |
+| `write` | Obtención del servicio y ejecución de la mutación |
+| `transaction` | Transacción de PostgreSQL, incluida la espera de conexión y los viajes de red a la base |
+| `json` | Construcción de la respuesta JSON satisfactoria |
+
+Las mediciones se superponen. Por ejemplo, la transacción forma parte de la escritura. No sumes las columnas. El total excluye el transporte al navegador y el renderizado. Para comparar ejecuciones separa la primera solicitud en frío de las siguientes.
+
 ## Resultados locales
 
 Medición del 20 de diciembre de 2026 en Linux x86-64, AMD Ryzen 5 5600X, Node.js 26.15.1, pnpm 12.29.0 y PostgreSQL 18.7 en Docker. Se usaron 153 citas de la demo y 5.000 pacientes ficticios en espera en una sesión de prueba.
@@ -62,7 +77,7 @@ Antes de añadir la precarga, en una prueba de lectura con `pnpm dev:neon` y Chr
 
 Al mantener el puntero o el foco en el botón durante 100 ms, se solicita la primera página del historial. En otra prueba con la misma cita y 350 ms de espera sobre el botón antes del clic, la ficha apareció a los 37 ms y el historial a los 40 ms desde el clic. Tanto la apertura como la reapertura aprovecharon la precarga sin nuevas solicitudes. Un clic inmediato puede tener que esperar el historial.
 
-La cancelación se validó en PostgreSQL local con Playwright. La prueba mantiene bloqueada la recarga de la agenda y comprueba que ya se puede ver la oferta confirmada y el contador sin esperar nuevas peticiones al reloj, la ficha ni las ofertas. Con un solo cupo pendiente se reutiliza la oferta al abrir la pestaña de cupos. Con varios se solicita la página ordenada al servidor. La escritura todavía requiere una transacción. No se midieron escrituras remotas.
+La cancelación se validó en PostgreSQL local con Playwright. La prueba retiene la respuesta de cancelación y comprueba que no se muestra un cupo hasta que el servidor lo confirma. Con la agenda filtrada por el paciente original, supervisa las peticiones durante la cancelación, el rechazo y la aceptación. Con un solo cupo pendiente se reutiliza la oferta al abrir la pestaña de cupos. Con varios se solicita la página ordenada al servidor. Confirmar y luego registrar la llegada con el detalle abierto requiere dos POST en el caso probado. Cada escritura todavía requiere una transacción. No se midieron escrituras remotas.
 
 ## Latencia de red
 

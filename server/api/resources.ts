@@ -1,3 +1,4 @@
+import { measure } from '../timing.ts'
 import type { APIRoute } from 'astro'
 import { z } from 'zod'
 import { getAgendaService, getDatabase } from '../agenda-api.ts'
@@ -38,10 +39,10 @@ export async function readResource(
   const query = resourceQuery(resource, new URL(request.url).searchParams, id)
   if (!query) return apiError('invalidQuery')
   try {
-    const result = await read(workspace, query)
+    const result = await measure('read', () => read(workspace, query))
     if (typeof result === 'string') return apiError(result)
     if (typeof result.data === 'string') return apiError(result.data)
-    return apiSuccess(result.data, resource === 'session' ? undefined : result.meta)
+    return await measure('json', () => apiSuccess(result.data, resource === 'session' ? undefined : result.meta))
   } catch {
     return apiError('unavailable')
   }

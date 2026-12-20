@@ -1,6 +1,8 @@
+import { measure } from '../timing.ts'
 import { DatabaseError } from 'pg'
 import type { AgendaMutation, AgendaState, Clock } from '../../src/lib/agenda-types.ts'
 import {
+  automaticCloseTime,
   canRecover,
   clockSetting,
   closeAppointment,
@@ -14,6 +16,7 @@ import {
   appointmentContext,
   availability,
   dueContexts,
+  firstDeadline,
   incompatibleContexts,
   lockSession,
   nextCandidate,
@@ -145,83 +148,88 @@ export function postgresAgenda(db: Database, now: () => number) {
   return agendaOperations(async (key, input, create = false) => {
     if (key === templateId) return 'conflict'
     try {
-      return await db.transaction(async tx => {
-        if (create && !(await startSession(tx, key))) return 'conflict' as const
-        // Una fila recién insertada ya pertenece exclusivamente a esta transacción.
-        const session = create ? { version: 0 } : await lockSession(tx, key)
-        if (!session) return 'missingSession' as const
-        if (input && session.version !== input.version) {
-          if (create) throw new RejectedCreation('conflict')
-          return 'conflict' as const
-        }
-        const instant = now()
-        const cancelling = input?.action === 'transition' && input.status === 'cancelada'
-        const { clock, latest, deadline, pending, detail } = await readActionContext(tx, key, {
-          id: input && input.action !== 'clock' ? input.id : undefined,
-          setting: input?.action === 'clock',
-          includePending: cancelling || input?.action === 'reply',
-        })
-        const current = simulatedTime(clock, instant)
-        const closures =
-          clock && (clock.day !== current.slice(0, 10) || (deadline && deadline <= current))
-            ? await expire(tx, key, clock, instant)
-            : undefined
-        let changed = Boolean(closures?.events.length || closures?.clock)
-        let state: AgendaState = { agenda: [], waiting: [], events: [], recoveries: {}, clock }
-        const batch = changes()
-        let failure: Failure | undefined
-        let checkOffers = false
-        if (input?.action === 'clock') {
-          const setting = clockSetting(clock, input.at, instant, latest)
-          if (!setting) failure = 'rejected'
-          else {
-            if (setting !== clock) await expire(tx, key, setting, instant)
-            state.clock = setting
-            changed = true
+      return await measure('transaction', () =>
+        db.transaction(async tx => {
+          if (create && !(await startSession(tx, key))) return 'conflict' as const
+          // Una fila recién insertada ya pertenece exclusivamente a esta transacción.
+          const session = create ? { version: 0 } : await lockSession(tx, key)
+          if (!session) return 'missingSession' as const
+          if (input && session.version !== input.version) {
+            if (create) throw new RejectedCreation('conflict')
+            return 'conflict' as const
           }
-        } else if (
-          input?.action === 'reply' &&
-          closures?.answers.some(answer => answer.id === input.id && answer.paciente_id === input.patient)
-        ) {
-          // La oferta estaba vigente al comenzar la petición, pero venció antes de la respuesta.
-          failure = 'rejected'
-        } else if (input) {
-          // Si un cierre modificó la cita, la lectura inicial ya no describe su estado.
-          const context = closures?.events.some(event => event.appointment === input.id)
-            ? await appointmentContext(tx, key, input.id)
-            : detail
-          const result = await apply(tx, key, input, context, clock, instant, batch)
-          if (typeof result === 'string') failure = result
-          else {
-            state = result.state
-            checkOffers = result.checkOffers
-            changed ||= result.changed
+          const instant = now()
+          const { clock, latest, deadline, otherDeadline, wasOpen, pending, detail } = await readActionContext(
+            tx,
+            key,
+            {
+              id: input && input.action !== 'clock' ? input.id : undefined,
+              setting: input?.action === 'clock',
+              includePending: Boolean(input && input.action !== 'clock'),
+            },
+          )
+          const current = simulatedTime(clock, instant)
+          const closures =
+            clock && (clock.day !== current.slice(0, 10) || (deadline && deadline <= current))
+              ? await expire(tx, key, clock, instant)
+              : undefined
+          let changed = Boolean(closures?.events.length || closures?.clock)
+          let state: AgendaState = { agenda: [], waiting: [], events: [], recoveries: {}, clock }
+          const batch = changes()
+          let failure: Failure | undefined
+          let checkOffers = false
+          if (input?.action === 'clock') {
+            const setting = clockSetting(clock, input.at, instant, latest)
+            if (!setting) failure = 'rejected'
+            else {
+              if (setting !== clock) await expire(tx, key, setting, instant)
+              state.clock = setting
+              changed = true
+            }
+          } else if (
+            input?.action === 'reply' &&
+            closures?.answers.some(answer => answer.id === input.id && answer.paciente_id === input.patient)
+          ) {
+            // La oferta estaba vigente al comenzar la petición, pero venció antes de la respuesta.
+            failure = 'rejected'
+          } else if (input) {
+            // Si un cierre modificó la cita, la lectura inicial ya no describe su estado.
+            const context = closures?.events.some(event => event.appointment === input.id)
+              ? await appointmentContext(tx, key, input.id)
+              : detail
+            const result = await apply(tx, key, input, context, clock, instant, batch)
+            if (typeof result === 'string') failure = result
+            else {
+              state = result.state
+              checkOffers = result.checkOffers
+              changed ||= result.changed
+            }
           }
-        }
-        if (create && failure) throw new RejectedCreation(failure)
-        // Un rechazo no revierte los vencimientos independientes de la acción.
-        if (changed) {
-          await flush(tx, key, batch, true)
-          session.version++
-          if (checkOffers && batch.replacement)
-            await reassign(tx, key, batch.replacement, batch.answers[0].respondedAt!)
-        }
-        if (failure) return failure
-        const serverNow = now()
-        // Una oferta nueva sustituye el cierre al final de la cita por su hora de inicio.
-        // Si hubo otros vencimientos se vuelve a consultar el reloj después de guardar.
-        const start = state.agenda[0]?.fecha_hora
-        const clockView =
-          pending !== null && !closures && batch.offers.length === 1 && start
-            ? {
-                clock: clock ?? null,
-                simulatedAt: simulatedTime(clock, serverNow),
-                pendingCount: pending + Number(cancelling),
-                nextCloseAt: !deadline || start < deadline ? start : deadline,
-              }
-            : undefined
-        return { state, version: session.version, serverNow, clockView }
-      })
+          if (create && failure) throw new RejectedCreation(failure)
+          // Un rechazo no revierte los vencimientos independientes de la acción.
+          if (changed) {
+            await flush(tx, key, batch, true)
+            session.version++
+            if (checkOffers && batch.replacement)
+              await reassign(tx, key, batch.replacement, batch.answers[0].respondedAt!)
+          }
+          if (failure) return failure
+          const serverNow = now()
+          // Los cierres y las reasignaciones de otras citas requieren una lectura completa del reloj.
+          const row = state.agenda[0]
+          if (!row || pending === null || closures || (checkOffers && batch.replacement))
+            return { state, version: session.version, serverNow }
+          const open = state.recoveries[row.cita_id]?.status === 'open'
+          const target = open ? row.fecha_hora : automaticCloseTime(batch.replacement ?? row)
+          const clockView = {
+            clock: clock ?? null,
+            simulatedAt: simulatedTime(clock, serverNow),
+            pendingCount: pending + Number(open) - Number(wasOpen),
+            nextCloseAt: firstDeadline(otherDeadline, target),
+          }
+          return { state, version: session.version, serverNow, clockView, newEvents: batch.events.slice().reverse() }
+        }),
+      )
     } catch (error) {
       if (error instanceof RejectedCreation) return error.failure
       if (

@@ -129,6 +129,7 @@ test('CA1: load only visible resources and reuse cached pages without polling', 
   checkPaths('appointments', 'catalogs/boxes', 'catalogs/professionals', 'catalogs/specialties', 'clock', 'session')
   page.off('response', capture)
   expect(opening).toHaveLength(6)
+  expect(opening.every(response => !response.headers()['server-timing'])).toBe(true)
   const bodies = await Promise.all(opening.map(response => response.body()))
   const bytes = bodies.reduce((sum, body) => sum + body.length, 0)
   expect(bytes).toBeLessThan(10000)
@@ -178,11 +179,10 @@ test('R2/R5: display the confirmed offer without blocking on secondary reads', a
     return gate.resolve
   }
   const cancel = await hold('**/api/v1/appointments/CIT-0068/cancel?*')
-  const refresh = await hold('**/api/v1/appointments?*')
   const blocking: string[] = []
   page.on('request', request => {
     const path = new URL(request.url()).pathname
-    if (request.method() === 'GET' && /\/(clock|offers|appointments\/CIT-0068)$/.test(path)) blocking.push(path)
+    if (request.method() === 'GET' && path.startsWith('/api/v1/')) blocking.push(path)
   })
   await page.locator('[data-status=cancelada]').click()
   await expect(page.locator('#detail')).toContainText('Cancelando cita…')
@@ -193,7 +193,6 @@ test('R2/R5: display the confirmed offer without blocking on secondary reads', a
   await expect(page.locator('#offers')).toContainText('PAC-022')
   await expect(page.locator('#slots-tab')).toBeVisible()
   expect(blocking).toEqual([])
-  refresh()
   await page.keyboard.press('Escape')
   const slotReads: string[] = []
   page.on('request', request => {
@@ -208,6 +207,10 @@ test('R2/R5: display the confirmed offer without blocking on secondary reads', a
   await expect(page.locator('#offer-dialog')).toContainText('Registrando respuesta…')
   reply()
   await expect(page.locator('#offers')).toContainText('PAC-014')
+  await page.locator('[data-reply=accepted]').click()
+  await expect(page.locator('#slot-outcome.success')).toContainText('PAC-014')
+  await expect(page.locator('#slots-tab')).toBeHidden()
+  expect(blocking).toEqual([])
 })
 
 test('R1: reuse the history requested on intent without fetching the visible appointment again', async ({ page }) => {
@@ -253,4 +256,57 @@ test('R2/R5: query the full slot page once a second offer is pending', async ({ 
   gate.resolve()
   await expect(page.locator('[data-slot]')).toHaveCount(2)
   await expect(page.locator('#slot-rows')).toContainText('PAC-013')
+})
+
+test('R1: preview a confirmation, roll back on conflict and reuse the successful response', async ({ page }) => {
+  await page.goto('/')
+  await setClock(page, '08:55')
+  await page.locator('#patient-search').fill('PAC-209')
+  await page.locator('#rows:not([inert]) [data-appointment="CIT-0054"]').click()
+  await expect(page.locator('#detail details')).toBeVisible()
+  const gate = Promise.withResolvers<void>()
+  await page.route(
+    '**/api/v1/appointments/CIT-0054/confirm?*',
+    async route => {
+      await gate.promise
+      await route.fulfill({ status: 409, json: { error: { code: 'conflict', message: 'Conflicto de prueba' } } })
+    },
+    { times: 1 },
+  )
+  await page.locator('[data-status=confirmada]').click()
+  await expect(page.locator('#detail .confirmada')).toBeVisible()
+  await expect(page.locator('#detail')).toContainText('Pendiente de confirmación')
+  await expect(page.locator('#rows .agendada')).toBeVisible()
+  gate.resolve()
+  await expect(page.locator('#detail .agendada')).toBeVisible()
+  await expect(page.locator('#detail .feedback')).toContainText('Conflicto de prueba')
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('/api/v1/')) requests.push(new URL(request.url()).pathname)
+  })
+  await page.locator('[data-status=confirmada]').click()
+  await expect(page.locator('#detail .feedback')).toHaveText('Cita actualizada.')
+  await expect(page.locator('#rows [data-appointment="CIT-0054"]')).toHaveCount(0)
+  await page.locator('[data-status=llego]').click()
+  await expect(page.locator('[data-status=atendida]')).toBeVisible()
+  await page.locator('#detail summary').click()
+  await expect(page.locator('#detail details')).toContainText('Llegó')
+  expect(requests).toEqual(['/api/v1/appointments/CIT-0054/confirm', '/api/v1/appointments/CIT-0054/arrival'])
+})
+
+test('R1: reuse the visible template when the first confirmation creates a session', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('#next-day').click()
+  await page.locator('#patient-search').fill('PAC-209')
+  await page.locator('#rows:not([inert]) [data-appointment="CIT-0054"]').click()
+  await expect(page.locator('#detail details')).toBeVisible()
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('/api/v1/')) requests.push(new URL(request.url()).pathname)
+  })
+  await page.locator('[data-status=confirmada]').click()
+  await expect(page.locator('#detail .feedback')).toHaveText('Cita actualizada.')
+  await expect(page.locator('#detail .confirmada')).toBeVisible()
+  await expect(page.locator('#rows [data-appointment]')).toHaveCount(0)
+  expect(requests).toEqual(['/api/v1/appointments/CIT-0054/confirm'])
 })

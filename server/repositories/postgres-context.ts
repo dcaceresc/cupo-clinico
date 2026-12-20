@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { AgendaState, Appointment, Clock, Recovery, WaitingEntry } from '../../src/lib/agenda-types.ts'
 import type { Transaction } from '../db/connection.ts'
+import { automaticCloseTime } from '../../src/lib/simulation-time.ts'
 import { templateId } from '../db/rows.ts'
 import { eligibleCandidates, nextDeadline } from './postgres-resources.ts'
 
@@ -45,6 +46,8 @@ export async function readActionContext(
   const detail = id
     ? sql`(select row_to_json(target) from (${contextQuery(key, sql`a.id=${id}`, true)}) target)`
     : sql`null`
+  // El cierre de la cita afectada se calcula antes y después del cambio con la misma regla.
+  const otherDeadlines = id ? sql`${nextDeadline} and a.id <> ${id}` : nextDeadline
   const [row] = (
     await tx.execute<{
       detail: Context | null
@@ -56,13 +59,30 @@ export async function readActionContext(
       pending: number | null
     }>(sql`
     select ${detail} as detail,to_char(c.at,'YYYY-MM-DD HH24:MI') as at,c.started_at_ms as started,c.day::text,
-    case when c.at is not null or ${includePending} then (${nextDeadline}) end as deadline,
+    case when c.at is not null or ${includePending} then (${otherDeadlines}) end as deadline,
     case when ${includePending} then (select count(*)::int from recoveries where session_id=s.id and status='open') end as pending,
     ${setting ? sql`(select to_char(max(at),'YYYY-MM-DD HH24:MI') from appointment_events where session_id=${key})` : sql`null`} as latest
     from sessions s left join simulation_clocks c on c.session_id=s.id where s.id=${key}`)
   ).rows
   const clock: Clock | undefined = row.at ? { at: row.at, startedAt: Number(row.started), day: row.day } : undefined
-  return { detail: row.detail, clock, pending: row.pending, deadline: row.deadline, latest: row.latest ?? undefined }
+  const target = row.detail
+  const wasOpen = target?.recovery?.status === 'open'
+  const deadline = target
+    ? firstDeadline(row.deadline, wasOpen ? target.appointment.fecha_hora : automaticCloseTime(target.appointment))
+    : row.deadline
+  return {
+    detail: target,
+    clock,
+    pending: row.pending,
+    deadline,
+    otherDeadline: row.deadline,
+    wasOpen,
+    latest: row.latest ?? undefined,
+  }
+}
+
+export function firstDeadline(other: string | null, target: string | null) {
+  return target && (!other || target < other) ? target : other
 }
 
 const time = (at: SQL, seconds: SQL) =>
