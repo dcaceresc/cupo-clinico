@@ -6,6 +6,6 @@
     "rewriteRelativeImportExtensions": true,
     "types": ["node", "astro/client"]
   },
-  "include": [".astro/types.d.ts", "astro.config.ts", "drizzle.config.ts", "api", "scripts", "server", "src", "test"],
+  "include": [".astro/types.d.ts", "astro.config.ts", "drizzle.config.ts", "neon.ts", "api", "scripts", "server", "src", "test"],
   "exclude": ["dist"]
 }

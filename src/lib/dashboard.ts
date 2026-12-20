@@ -131,8 +131,16 @@ function receive(payload: AgendaView | AgendaResponse) {
 async function sync(): Promise<void> {
   const id = ++requestId
   feedback()
-  $('rows').replaceChildren()
-  $('pages-caption').textContent = 'Cargando citas…'
+  const rows = $('rows')
+  rows.inert = true
+  rows.setAttribute('aria-busy', 'true')
+  // Conservar la tabla en consultas rápidas sin permitir acciones sobre citas anteriores.
+  const timer = window.setTimeout(() => {
+    if (id !== requestId) return
+    const template = $('agenda-skeleton', HTMLTemplateElement)
+    rows.replaceChildren(...Array.from({ length: pageSize }, () => template.content.cloneNode(true)))
+    $('pages-caption').textContent = 'Cargando citas…'
+  }, 300)
   $('next', HTMLButtonElement).disabled = $('prev', HTMLButtonElement).disabled = true
   try {
     const detailId = $('appointment-detail', HTMLDialogElement).open ? focusedAppointment?.cita_id : undefined
@@ -163,9 +171,18 @@ async function sync(): Promise<void> {
     }
   } catch (error) {
     if (id !== requestId) return
+    rows.replaceChildren()
     $('pages-caption').textContent = 'Agenda no disponible'
     feedback(error instanceof Error && error.message || 'No se pudo cargar la agenda.')
+  } finally {
+    clearTimeout(timer)
+    if (id === requestId) finishAgendaLoading()
   }
+}
+
+function finishAgendaLoading() {
+  $('rows').inert = false
+  $('rows').removeAttribute('aria-busy')
 }
 
 let searchTimer: number | undefined
@@ -195,6 +212,7 @@ async function perform(input: AgendaAction, trigger: HTMLElement, fresh = false)
     }
     const filtersChanged = !offline && !fresh && query.toString() !== params(day).toString()
     requestId++
+    finishAgendaLoading()
     const previousWorkspace = workspace
     state = result.state
     receive(result.view)

@@ -39,14 +39,17 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
         return { workspace, version: cached.version, ...cached.read(query, detailId), serverNow: instant }
       }
 
-      const record = saved ? saved.load() : { state: initialState(data), version: 0 }
+      const prior = saved?.load()
+      const record = prior
+        ? input || prior.state.clock ? structuredClone(prior) : prior
+        : { state: initialState(data), version: 0 }
       if (input && input.version !== record.version) return 'conflict'
       const { changed, accepted } = processAgenda(record.state, input, instant)
       const key = workspace ?? newId()
       // Los vencimientos se conservan aunque la operación solicitada ya no sea válida.
       if (changed) {
         record.version++
-        if (!await repository.save(key, saved?.revision ?? null, record)) {
+        if (!await repository.save(key, saved?.revision ?? null, record, prior?.state)) {
           if (input) return 'conflict'
           continue
         }

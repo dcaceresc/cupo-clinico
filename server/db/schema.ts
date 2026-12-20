@@ -1,6 +1,6 @@
 import { sql } from 'drizzle-orm'
 import {
-  bigint, check, date, foreignKey, integer, pgEnum, pgTable, primaryKey, text, timestamp, uuid,
+  bigint, boolean, check, date, foreignKey, index, integer, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core'
 
 export const appointmentStatus = pgEnum('appointment_status', [
@@ -19,7 +19,10 @@ export const sessions = pgTable('sessions', {
   version: integer('version').notNull().default(0),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
-}, table => [check('session_version_nonnegative', sql`${table.version} >= 0`)])
+}, table => [
+  check('session_version_nonnegative', sql`${table.version} >= 0`),
+  index('sessions_updated_idx').on(table.updatedAt),
+])
 
 const sessionId = () => uuid('session_id').notNull().references(() => sessions.id, { onDelete: 'cascade' })
 
@@ -69,6 +72,7 @@ export const attendanceHistory = pgTable('attendance_history', {
 })
 
 export const appointments = pgTable('appointments', {
+  position: bigint('position', { mode: 'number' }).generatedAlwaysAsIdentity(),
   sessionId: sessionId(),
   id: text('id').notNull(),
   patientId: patientId(),
@@ -83,20 +87,29 @@ export const appointments = pgTable('appointments', {
 }, table => [
   primaryKey({ columns: [table.sessionId, table.id] }),
   foreignKey({ columns: [table.centerId, table.box], foreignColumns: [boxes.centerId, boxes.code] }),
+  index('appointments_day_idx').on(table.sessionId, table.startsAt, table.id),
+  index('appointments_patient_idx').on(table.sessionId, table.patientId, table.startsAt),
+  index('appointments_schedule_idx').on(table.sessionId, table.specialtyCode, table.professionalId, table.startsAt),
   check('appointment_duration_positive', sql`${table.durationMinutes} > 0`),
 ])
 
 export const waitingList = pgTable('waiting_list', {
+  position: bigint('position', { mode: 'number' }).generatedAlwaysAsIdentity(),
   sessionId: sessionId(),
   patientId: patientId(),
   centerId: text('center_id').notNull().references(() => centers.id),
   specialtyCode: specialtyCode(),
   priority: waitingPriority('priority').notNull(),
   entered: date('entered').notNull(),
-}, table => [primaryKey({ columns: [table.sessionId, table.centerId, table.specialtyCode, table.patientId] })])
+}, table => [
+  primaryKey({ columns: [table.sessionId, table.centerId, table.specialtyCode, table.patientId] }),
+  index('waiting_candidates_idx').on(table.sessionId, table.centerId, table.specialtyCode, table.priority, table.entered, table.patientId),
+])
 
 // Las referencias compuestas impiden vincular una recuperación o evento a otra sesión.
 const appointmentKey = () => ({
+  // Distinguir una hora manual de una operación del reloj en el segundo cero.
+  withSeconds: boolean('with_seconds').notNull().default(false),
   sessionId: uuid('session_id').notNull(),
   appointmentId: text('appointment_id').notNull(),
 })
@@ -124,8 +137,11 @@ export const offers = pgTable('offers', {
   actor: text('actor').notNull(),
   reply: offerReply('reply').notNull().default('pending'),
   respondedAt: localTime('responded_at'),
+  responseWithSeconds: boolean('response_with_seconds').notNull().default(false),
   answeredBy: text('answered_by'),
 }, table => [
+  index('offers_history_idx').on(table.sessionId, table.appointmentId, table.id),
+  uniqueIndex('offers_pending_idx').on(table.sessionId, table.appointmentId).where(sql`${table.reply} = 'pending'`),
   foreignKey({
     name: 'offers_recovery_fk',
     columns: [table.sessionId, table.appointmentId],
@@ -141,6 +157,7 @@ export const appointmentEvents = pgTable('appointment_events', {
   detail: text('detail').notNull(),
   actor: text('actor').notNull(),
 }, table => [
+  index('events_appointment_idx').on(table.sessionId, table.appointmentId, table.id),
   foreignKey({
     name: 'events_appointment_fk',
     columns: [table.sessionId, table.appointmentId],

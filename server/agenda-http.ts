@@ -23,7 +23,7 @@ const headers = { 'Cache-Control': 'no-store' }
 const reply = (body: AgendaResult, status = 200) => Response.json(body, { status, headers })
 const idPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 
-function failure(code: keyof typeof errors) {
+export function failure(code: keyof typeof errors) {
   const [status, message] = errors[code]
   return reply({ message }, status)
 }
@@ -47,7 +47,7 @@ async function parseBody(request: Request): Promise<AgendaRequest | Response> {
 export function agendaHandler({ execute, configured }: AgendaService) {
   return async function handle(request: Request) {
     const params = new URL(request.url).searchParams
-    const workspace = params.get('workspace')
+    const workspace = params.get('workspace') || null
     const query = parseQuery(params)
     if (!query) return failure('invalidQuery')
     if (workspace && !idPattern.test(workspace)) return failure('invalidSession')

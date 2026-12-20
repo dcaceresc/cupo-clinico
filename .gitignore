@@ -6,3 +6,4 @@ dist/
 .cupo-data/
 .env*
 !.env.example
+.neon
