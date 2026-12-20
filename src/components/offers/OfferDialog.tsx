@@ -15,7 +15,7 @@ interface Props {
   time: string
   controller: DashboardController
   busy: boolean
-  onDismiss: (expired?: boolean) => void
+  onDismiss: (reason?: 'expired' | 'updated') => void
   onReply: (patient: string, result: Outcome) => void
 }
 
@@ -28,8 +28,8 @@ export default function OfferDialog({ id, time, busy, controller, onDismiss, onR
   const offer = pending.data?.items[0]
   useEffect(() => { title.current?.focus() }, [offer?.paciente_id])
   useEffect(() => {
-    if (!busy && pending.data && !offer) onDismiss(true)
-  }, [busy, pending.data, offer, onDismiss])
+    if (!busy && row && pending.data && !offer) onDismiss(time >= row.fecha_hora ? 'expired' : 'updated')
+  }, [busy, row, time, pending.data, offer, onDismiss])
 
   async function respond(reply: Reply) {
     if (!offer) return

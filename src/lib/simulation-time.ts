@@ -19,6 +19,13 @@ export function simulatedTime(clock: Clock | undefined, now: number) {
   return localTime(Math.min(stamp(clock.at) + elapsed, stamp(lastMinute) + 59_000))
 }
 
+// El navegador solicita la actualización al alcanzar el primer vencimiento o cambiar el día.
+export function needsClockRefresh(clock: Clock | null, nextCloseAt: string | null, current: string) {
+  if (!clock) return false
+  const day = clock.day ?? clock.at.slice(0, 10)
+  return !current.startsWith(day) || (nextCloseAt !== null && current >= nextCloseAt)
+}
+
 export function validTime(at: unknown): at is string {
   return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(at)
     && Number.isFinite(stamp(at))

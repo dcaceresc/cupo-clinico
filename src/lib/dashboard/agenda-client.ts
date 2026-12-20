@@ -8,7 +8,7 @@ import { availableStorage } from './workspace.ts'
 export const offlineKey = 'cupo-clinico-offline-v2'
 export type AgendaRow = AgendaView['state']['agenda'][number]
 type Page<T> = { items: T[], pagination: { page: number, limit: number, total: number } }
-type Meta = { version: number, serverNow: number }
+type Meta = { version: number, serverNow: number, generation?: number }
 export type Session = Meta & { workspace: string | null }
 export type Change = Exclude<AgendaMutation, { action: 'offer' }>
 export type Outcome = Session & { recovery?: Recovery['status'] | null, offer?: { id: string, paciente_id: string } | null }
@@ -60,7 +60,6 @@ async function request<T>(path: string, query: URLSearchParams, options: Request
 
 export function createAgendaClient(data?: DemoData) {
   const local = data && offlineSession(data, offlineKey, availableStorage(), navigator.locks)
-  let revision = local?.initial.events.length ? 1 : 0
   async function read<K extends Name>(workspace: string | null, name: K, params: Params, signal: AbortSignal) {
     const { id = '', ...fields } = params
     const query = new URLSearchParams()
@@ -68,9 +67,9 @@ export function createAgendaClient(data?: DemoData) {
       if (value !== undefined && String(value).trim()) query.set(key, String(value).trim())
     }
     if (local && data) {
-      const { state } = await local.run()
+      const { state, version, generation } = await local.run()
       signal.throwIfAborted()
-      const meta = { version: revision, serverNow: Date.now() }
+      const meta = { version, generation, serverNow: Date.now() }
       const value = name === 'session' ? { ...meta, workspace }
         : memoryResource(data, state, { ...Object.fromEntries(query), ...parseQuery(query)!, resource: name, id }, meta.serverNow)
       if (typeof value === 'string') throw new ApiError(value, 'No se encontró el registro.')
@@ -84,12 +83,12 @@ export function createAgendaClient(data?: DemoData) {
 
   async function write(workspace: string | null, change: Change, fresh = false): Promise<Outcome> {
     if (local) {
-      const { accepted, conflict, state } = await local.run(change, fresh)
+      const { accepted, conflict, state, version: savedVersion, generation } = await local.run(change, fresh)
       if (!accepted) throw new ApiError(conflict ? 'conflict' : 'rejected', conflict
         ? 'La agenda cambió en otra pestaña. Revisa el estado actualizado.' : 'No se pudo aplicar la operación.')
       const recovery = change.action !== 'clock' ? state.recoveries[change.id] : undefined
       const pending = recovery?.offers.at(-1)
-      return { workspace, version: ++revision, serverNow: Date.now(), recovery: recovery?.status,
+      return { workspace, version: savedVersion, generation, serverNow: Date.now(), recovery: recovery?.status,
         offer: change.action !== 'clock' && pending?.reply === 'pending' ? { id: change.id + ':' + pending.paciente_id, paciente_id: pending.paciente_id } : null }
     }
     const send = async (path: string, body: object, key?: string) => {
