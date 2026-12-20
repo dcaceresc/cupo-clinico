@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { agendaAPI } from '../server/agenda-api.mjs'
 import data from '../src/data/demo.json' with { type: 'json' }
+import { reference, simulatedTime } from '../src/lib/agenda.mjs'
 import { offlineSession } from '../src/lib/offline-session.mjs'
 
 function session() {
@@ -126,4 +127,21 @@ test('R1: an offline tab cannot overwrite another arrival when closing appointme
   assert.equal(latest.agenda.find(row => row.cita_id === 'CIT-0054').estado, 'cancelada')
   assert.ok((await first.run({ action: 'cancel', id })).conflict)
   assert.equal(open().initial.recoveries[id], undefined)
+})
+
+test('R1: restarting the offline demo restores the agenda and persists a running clock', async () => {
+  const map = new Map()
+  const storage = { getItem: key => map.get(key), setItem: (key, value) => map.set(key, value) }
+  const open = () => offlineSession(data, 'reset-test', storage, navigator.locks)
+  const session = open()
+  await session.run(start('09:40'))
+  assert.ok((await session.run({ action: 'cancel', id })).accepted)
+  const reset = await session.run({ action: 'clock', at: reference }, true)
+  assert.ok(reset.accepted)
+  assert.deepEqual(reset.state.events, [])
+  assert.deepEqual(reset.state.recoveries, {})
+  assert.deepEqual(reset.state.agenda, data.agenda)
+  const { clock } = open().initial
+  assert.equal(simulatedTime(clock, clock.startedAt), '2026-12-16 12:00:00')
+  assert.equal(simulatedTime(clock, clock.startedAt + 1000), '2026-12-16 12:00:01')
 })

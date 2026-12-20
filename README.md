@@ -23,13 +23,13 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 ## Configurar el reloj simulado
 
-Pulsa el reloj de la barra superior, elige un día del 16 al 18 de diciembre de 2026, ajusta la hora y los minutos y pulsa **Aceptar**. El reloj inicial queda detenido hasta que lo configures. Puedes comenzar por la mañana del día 16. Una vez iniciado, avanza en tiempo real desde el segundo 00, continúa al recargar y se detiene el día 18 a las 23:59:59. Volver a aceptar el minuto actual conserva los segundos transcurridos.
+Pulsa el reloj de la barra superior, elige un día del 16 al 18 de diciembre de 2026, ajusta la hora y los minutos y pulsa **Aceptar**. Al abrir la demo por primera vez, el reloj espera a que lo configures o reinicies la demo. Puedes comenzar por la mañana del día 16. Una vez iniciado, avanza en tiempo real desde el segundo 00, continúa al recargar y se detiene el día 18 a las 23:59:59. Volver a aceptar el minuto actual conserva los segundos transcurridos.
 
 En la versión con API, el servidor calcula la hora de cada acción con precisión de segundos. El navegador muestra el tiempo transcurrido desde la última sincronización. Cada consulta de la sesión y cada operación válida procesan los vencimientos pendientes, incluso al regresar tras cerrar el navegador. Los cierres conservan la hora de término original. No hay un proceso en segundo plano mientras la sesión está cerrada.
 
 La demo sin conexión usa el reloj del dispositivo para medir el tiempo transcurrido. Antes de guardar, vuelve a leer la agenda y verifica si otra pestaña la modificó. En navegadores con Web Locks, las escrituras se procesan de una en una. Si el navegador no admite Web Locks, usa una sola pestaña para evitar escrituras simultáneas.
 
-Al aceptar la configuración o recargar la página, la agenda muestra el día simulado. A medianoche avanza al nuevo día si estabas consultando el día actual. Navegar por el calendario solo cambia la fecha consultada. **Hoy** muestra el día del reloj. Para volver a un minuto anterior, confirma que quieres iniciar otra sesión. **Reiniciar demo** recupera los datos iniciales y el reloj detenido a las 12:00 del día 16.
+Al aceptar la configuración o recargar la página, la agenda muestra el día simulado. A medianoche avanza al nuevo día si estabas consultando el día actual. Navegar por el calendario solo cambia la fecha consultada. **Hoy** muestra el día del reloj. Para volver a un minuto anterior, confirma que quieres iniciar otra sesión. **Reiniciar demo** recupera los datos iniciales y arranca automáticamente el reloj el 16 de diciembre a las 12:00:00. Al recargar la página, los segundos siguen avanzando.
 
 Al término exacto de cada cita, la demo cancela las agendadas que siguen sin confirmar. Estas cancelaciones no liberan cupos ni cuentan como cancelaciones tardías. Las confirmadas sin llegada quedan como inasistencias a la hora de término original. Se conservan las llegadas, atenciones y demás estados finales. Las ofertas pendientes vencen al comenzar la cita y permanecen en el historial. Estos cierres son decisiones de la simulación.
 

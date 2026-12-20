@@ -1,7 +1,7 @@
 import Swal from 'sweetalert2'
 import { agendaReader, normalizePatientCode, parseQuery } from './agenda-query.mjs'
 import { offlineSession } from './offline-session.mjs'
-import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
+import { automaticCloseTime, earliestAction, initialState, manualAbsenceStart, reference, routes, simulatedTime, statusLabels, waitingOrder } from './agenda.mjs'
 
 const $ = (id) => document.getElementById(id)
 function setTooltip(button, label) {
@@ -657,7 +657,7 @@ $('reset-demo').addEventListener('click', async () => {
   const cancelButton = $('btn-cancel').content.firstElementChild
   const { isConfirmed } = await Swal.fire({
     title: '¿Reiniciar la demo?',
-    text: 'Se iniciará una nueva sesión con la agenda original. Las ofertas actuales dejarán de aparecer en el historial y se limpiarán los filtros.',
+    text: 'Se restaurará la agenda original y el reloj comenzará a correr el 16 de diciembre a las 12:00. Se limpiarán los filtros y el historial visible de ofertas.',
     theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light',
     showCancelButton: true,
     cancelButtonText: cancelButton.innerHTML,
@@ -672,27 +672,8 @@ $('reset-demo').addEventListener('click', async () => {
     },
   })
   if (!isConfirmed) return
-  await loading
-  feedback()
-  if (offline) {
-    try {
-      const result = await localSession.run(null, true)
-      if (result.conflict) {
-        await sync()
-        feedback('La agenda cambió en otra pestaña. Revisa los cambios antes de reiniciar.')
-        return
-      }
-      state = result.state
-    } catch {
-      feedback('No se pudo guardar la sesión en el navegador.')
-      return
-    }
-  } else {
-    workspace = undefined
-    version = 0
-    state = initialState(data)
-    saveWorkspace()
-  }
+  const started = await perform({ action: 'clock', at: reference }, $('reset-demo'), true)
+  if (!started) return
   resetNavigation()
   refresh()
   announce('Demo reiniciada.')
