@@ -27,6 +27,12 @@ Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo
 
 ## Calidad y pruebas
 
+En una instalación nueva, `pnpm install --frozen-lockfile` activa Husky en el repositorio local. Si ya tenías las dependencias instaladas y el hook no se activa, ejecuta `pnpm run prepare`.
+
+En cada commit, `lint-staged` ejecuta Prettier y después ESLint sobre los archivos preparados con `git add`. Incluye los archivos `.ts` de la raíz y los `.ts`, `.tsx` y `.astro` de `server/`, `scripts/`, `src/` y `test/`.
+
+El formato se incorpora al commit automáticamente. Si ESLint detecta errores o advertencias, corrige los archivos indicados, vuelve a prepararlos y repite el commit. Para ejecutar el control manualmente usa `pnpm exec lint-staged`. GitHub Actions mantiene las comprobaciones completas del proyecto.
+
 Usa `pnpm lint` y `pnpm run format:check` para validar el código. `pnpm run format` aplica Prettier a TypeScript, TSX y Astro. Las pruebas de React se ejecutan con `pnpm test:components`.
 
 Consulta [las pruebas y mediciones de rendimiento](docs/performance.md) para reproducir los recorridos con Playwright, revisar las capturas y medir la API con 5.000 pacientes en espera.

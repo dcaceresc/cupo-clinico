@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "prepare": "husky",
     "dev": "astro dev",
     "check": "astro check && tsc --noEmit",
     "build": "astro build",
@@ -29,6 +30,12 @@
     "test:components": "node --import tsx --test --test-isolation=none test/components/*.test.ts",
     "test:e2e": "playwright test",
     "benchmark:db": "node --env-file-if-exists=.env.db scripts/benchmark-api.ts"
+  },
+  "lint-staged": {
+    "{*.ts,{server,scripts,src,test}/**/*.{ts,tsx,astro}}": [
+      "prettier --write",
+      "eslint --max-warnings 0"
+    ]
   },
   "engines": {
     "node": "26.x",
@@ -63,6 +70,8 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10.17.0",
     "eslint-plugin-astro": "^3.2.3",
+    "husky": "^9.1.7",
+    "lint-staged": "^17.7.0",
     "prettier": "^3.10.3",
     "prettier-plugin-astro": "^1.1.2",
     "tailwindcss": "4.3.5",
