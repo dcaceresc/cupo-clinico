@@ -6,8 +6,24 @@
     "jsxImportSource": "react",
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
-    "types": ["node", "astro/client"]
+    "types": [
+      "node",
+      "astro/client"
+    ]
   },
-  "include": [".astro/types.d.ts", "astro.config.ts", "drizzle.config.ts", "neon.ts", "scripts", "server", "src", "test"],
-  "exclude": ["dist"]
+  "include": [
+    ".astro/types.d.ts",
+    "astro.config.ts",
+    "eslint.config.ts",
+    "playwright.config.ts",
+    "drizzle.config.ts",
+    "neon.ts",
+    "scripts",
+    "server",
+    "src",
+    "test"
+  ],
+  "exclude": [
+    "dist"
+  ]
 }

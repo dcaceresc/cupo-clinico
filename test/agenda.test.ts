@@ -4,7 +4,16 @@ import data from '../src/data/demo.json' with { type: 'json' }
 import examples from './ejemplos.json' with { type: 'json' }
 import test from 'node:test'
 import { agendaReader, parseQuery } from '../src/lib/agenda-query.ts'
-import { manualAbsenceStart, reference, cancel, candidates, initialState, respond, risk, transition } from '../src/lib/agenda.ts'
+import {
+  manualAbsenceStart,
+  reference,
+  cancel,
+  candidates,
+  initialState,
+  respond,
+  risk,
+  transition,
+} from '../src/lib/agenda.ts'
 
 function original(state: AgendaState, id: string) {
   const row = state.agenda.find(row => row.cita_id === id)
@@ -16,9 +25,12 @@ test('CA1: order by priority and waiting time within the same center', () => {
   const state = initialState(data)
   const { CA1 } = examples
   const appointment = original(state, 'CIT-0068')
-  const sampleIds = CA1.lista_espera.map((row) => row.paciente_id)
-  const eligible = candidates(state, appointment).map((row) => row.paciente_id)
-  assert.deepEqual(eligible.filter((id) => sampleIds.includes(id)), CA1.esperado_orden)
+  const sampleIds = CA1.lista_espera.map(row => row.paciente_id)
+  const eligible = candidates(state, appointment).map(row => row.paciente_id)
+  assert.deepEqual(
+    eligible.filter(id => sampleIds.includes(id)),
+    CA1.esperado_orden,
+  )
   assert.equal(eligible[0], examples.ejemplos_adicionales_con_los_archivos.cupo_cardiologia.esperado_primero)
   assert.ok(!eligible.includes('PAC-070'))
 })
@@ -38,7 +50,10 @@ test('CA2: record rejection, advance the queue and preserve the original appoint
   assert.equal(replacement.estado, 'confirmada')
   assert.equal(replacement.fecha_hora, original(state, id).fecha_hora)
   assert.equal(replacement.paciente_id, examples.CA2.esperado_siguiente)
-  assert.equal(state.waiting.some((row) => row.paciente_id === replacement.paciente_id), false)
+  assert.equal(
+    state.waiting.some(row => row.paciente_id === replacement.paciente_id),
+    false,
+  )
   assert.equal(state.events.length, 5)
 })
 
@@ -53,7 +68,7 @@ test('CA3: release a slot with 60 minutes of notice but not with 30', () => {
 
 test('CA4: prevent marking an attended appointment as a no-show', () => {
   const state = initialState(data)
-  const appointment = state.agenda.find((row) => row.estado === examples.CA4.estado_actual)
+  const appointment = state.agenda.find(row => row.estado === examples.CA4.estado_actual)
   assert.ok(appointment)
   assert.equal(examples.CA4.intento, 'no_asistio')
   assert.equal(transition(state, appointment.cita_id, examples.CA4.intento, '2026-12-17 12:00'), false)
@@ -63,17 +78,34 @@ test('CA4: prevent marking an attended appointment as a no-show', () => {
 
 test('CA5/R7: flag two no-shows within 90 days', () => {
   const item = examples.CA5
-  assert.equal(risk(data.historial_asistencia, item.paciente_id, item.fecha_referencia), item.esperado_riesgo_inasistencia)
+  assert.equal(
+    risk(data.historial_asistencia, item.paciente_id, item.fecha_referencia),
+    item.esperado_riesgo_inasistencia,
+  )
   assert.equal(risk(data.historial_asistencia, 'sin-historial', item.fecha_referencia), false)
-  assert.equal(risk([
-    { paciente_id: 'p', fecha: '2026-10-31', estado_final: 'no_asistio' },
-    { paciente_id: 'p', fecha: '2026-10-02', estado_final: 'no_asistio' },
-    { paciente_id: 'p', fecha: '2026-11-01', estado_final: 'cancelada' },
-  ], 'p', '2026-12-31'), true)
-  assert.equal(risk([
-    { paciente_id: 'p', fecha: '2026-10-31', estado_final: 'no_asistio' },
-    { paciente_id: 'p', fecha: '2026-10-01', estado_final: 'no_asistio' },
-  ], 'p', '2026-12-31'), false)
+  assert.equal(
+    risk(
+      [
+        { paciente_id: 'p', fecha: '2026-10-31', estado_final: 'no_asistio' },
+        { paciente_id: 'p', fecha: '2026-10-02', estado_final: 'no_asistio' },
+        { paciente_id: 'p', fecha: '2026-11-01', estado_final: 'cancelada' },
+      ],
+      'p',
+      '2026-12-31',
+    ),
+    true,
+  )
+  assert.equal(
+    risk(
+      [
+        { paciente_id: 'p', fecha: '2026-10-31', estado_final: 'no_asistio' },
+        { paciente_id: 'p', fecha: '2026-10-01', estado_final: 'no_asistio' },
+      ],
+      'p',
+      '2026-12-31',
+    ),
+    false,
+  )
 })
 
 test('R4: skip the dermatology candidate with a conflicting appointment', () => {
@@ -82,7 +114,7 @@ test('R4: skip the dermatology candidate with a conflicting appointment', () => 
   const appointment = original(state, expectation.cita_id)
   const eligible = candidates(state, appointment)
   assert.equal(eligible[0].paciente_id, expectation.esperado_primero)
-  assert.ok(!eligible.some((row) => row.paciente_id === 'PAC-060'))
+  assert.ok(!eligible.some(row => row.paciente_id === 'PAC-060'))
 })
 
 test('R1/R2: enforce transitions and keep no-show slots closed', () => {
@@ -112,7 +144,10 @@ test('R5/R6: record unanswered calls and prevent room conflicts', () => {
   state.agenda.push({ ...original(state, id), cita_id: 'otro', fecha_hora: '2026-12-17 09:45', estado: 'confirmada' })
   assert.equal(respond(state, id, 'accepted', at), false)
   assert.equal(state.recoveries[id].offers.at(-1)?.reply, 'pending')
-  assert.equal(state.agenda.find(row => row.cita_id === id + '-R'), undefined)
+  assert.equal(
+    state.agenda.find(row => row.cita_id === id + '-R'),
+    undefined,
+  )
 })
 
 test('R2: allow manual no-shows strictly between the start and end', () => {
@@ -138,13 +173,19 @@ test('R5: show only open offers and preserve history after acceptance', () => {
   const id = 'CIT-0068'
   assert.ok(cancel(state, id, '2026-12-17 08:55'))
   assert.ok(cancel(state, 'CIT-0049', '2026-12-16 13:30'))
-  assert.deepEqual(view().slots.map(row => row.cita_id), [id])
+  assert.deepEqual(
+    view().slots.map(row => row.cita_id),
+    [id],
+  )
   assert.ok(respond(state, id, 'rejected'))
   assert.equal(view().slots.length, 1)
   assert.ok(cancel(state, 'CIT-0054', reference))
   assert.equal(view().slots.length, 2)
   assert.ok(respond(state, id, 'accepted'))
-  assert.deepEqual(view().slots.map(row => row.cita_id), ['CIT-0054'])
+  assert.deepEqual(
+    view().slots.map(row => row.cita_id),
+    ['CIT-0054'],
+  )
   assert.ok(respond(state, 'CIT-0054', 'accepted'))
   assert.deepEqual(view().slots, [])
   assert.equal(view().state.recoveries[id].offers.at(-1)?.reply, 'accepted')
@@ -201,9 +242,13 @@ test('R5: discard duplicate legacy offers and advance the queue on acceptance', 
   const other = state.recoveries['CIT-0069']
   other.offers = structuredClone(state.recoveries['CIT-0068'].offers)
   assert.ok(respond(state, 'CIT-0068', 'accepted', '2026-12-17 08:55'))
-  assert.deepEqual(other.offers.map(row => [row.paciente_id, row.reply]), [
-    ['PAC-022', 'unavailable'], ['PAC-014', 'pending'],
-  ])
+  assert.deepEqual(
+    other.offers.map(row => [row.paciente_id, row.reply]),
+    [
+      ['PAC-022', 'unavailable'],
+      ['PAC-014', 'pending'],
+    ],
+  )
   assert.equal(other.offers[1].at, '2026-12-17 08:55')
 })
 
@@ -243,9 +288,13 @@ test('R3/R5: accepting one slot withdraws the other offer and advances its queue
   }
   assert.ok(respond(state, 'CIT-0084', 'accepted', replyAt))
   const { offers } = state.recoveries['CIT-0068']
-  assert.deepEqual(offers.map(row => [row.paciente_id, row.reply, row.at]), [
-    ['PAC-022', 'unavailable', at], ['PAC-014', 'pending', replyAt],
-  ])
+  assert.deepEqual(
+    offers.map(row => [row.paciente_id, row.reply, row.at]),
+    [
+      ['PAC-022', 'unavailable', at],
+      ['PAC-014', 'pending', replyAt],
+    ],
+  )
   assert.equal(offers[0].respondedAt, replyAt)
   assert.equal(original(state, 'CIT-0084-R').paciente_id, 'PAC-022')
   assert.ok(respond(state, 'CIT-0068', 'accepted', replyAt))
@@ -272,7 +321,10 @@ test('Daily agenda filters leave pending offers and management metrics global', 
     const day = '2026-12-16'
     const view = query(parseQuery(new URLSearchParams({ desde: day, hasta: day, group }))!)
     assert.ok(view.state.agenda.every(row => row.fecha_hora.startsWith(day)))
-    assert.deepEqual(view.slots.map(row => row.cita_id), ['CIT-0068'])
+    assert.deepEqual(
+      view.slots.map(row => row.cita_id),
+      ['CIT-0068'],
+    )
     assert.deepEqual(view.report, all.report)
   }
 })

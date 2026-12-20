@@ -24,6 +24,12 @@ Abre la URL indicada por Astro. Detén el servidor de desarrollo antes de inicia
 
 Para presentar sin conexión, ejecuta `pnpm run build:offline` y abre `dist/demo-local.html`. Esa versión usa el almacenamiento del navegador para la simulación. Usa la aplicación servida para evaluar la API y su persistencia.
 
+## Calidad y pruebas
+
+Usa `pnpm lint` y `pnpm run format:check` para validar el código. `pnpm run format` aplica Prettier a TypeScript, TSX y Astro. Las pruebas de React se ejecutan con `pnpm test:components`.
+
+Consulta [las pruebas y mediciones de rendimiento](docs/performance.md) para reproducir los recorridos con Playwright, revisar las capturas y medir la API con 5.000 pacientes en espera.
+
 ## PostgreSQL local
 
 La API admite PostgreSQL 18.7 en Docker y PostgreSQL en Neon. Por defecto mantiene archivos en desarrollo y Redis en Vercel. Para ejecutar la interfaz o las pruebas unitarias basta con los pasos de la sección anterior.

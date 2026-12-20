@@ -7,14 +7,22 @@ type Slot = Pick<Appointment, 'cita_id' | 'fecha_hora' | 'especialidad' | 'box' 
 type Reminder = Pick<Appointment, 'paciente_id' | 'fecha_hora' | 'especialidad'> & { absences: number }
 type Snapshot = ReturnType<typeof agendaReader>
 export type AgendaView = ReturnType<ReturnType<Snapshot>>
-export type AgendaResponse = AgendaView & { version: number, serverNow: number, workspace?: string }
+export type AgendaResponse = AgendaView & { version: number; serverNow: number; workspace?: string }
 export type AgendaResult = AgendaResponse | { message: string }
 
-const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(stamp(value))
-  && new Date(stamp(value)).toISOString().slice(0, 10) === value
+const validDate = (value: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(stamp(value)) &&
+  new Date(stamp(value)).toISOString().slice(0, 10) === value
 export const normalizePatientCode = (value: string) => value.toUpperCase().replace(/[-\s]/g, '')
 
-export const replyLabels = { pending: 'Pendiente', accepted: 'Aceptó', rejected: 'Rechazó', unanswered: 'No contestó', unavailable: 'Descartada' }
+export const replyLabels = {
+  pending: 'Pendiente',
+  accepted: 'Aceptó',
+  rejected: 'Rechazó',
+  unanswered: 'No contestó',
+  unavailable: 'Descartada',
+}
 export const normalizeSearch = (value: string) => normalizePatientCode(value).normalize('NFD').replace(/\p{M}/gu, '')
 
 export function parseQuery(params: URLSearchParams) {
@@ -23,16 +31,33 @@ export function parseQuery(params: URLSearchParams) {
   const hasta = params.get('hasta')
   const page = params.get('page') ?? '1'
   const limit = params.get('limit') ?? '20'
-  if ((group !== 'scheduled' && group !== 'confirmed' && group !== 'history') || (desde !== null && !validDate(desde)) || (hasta !== null && !validDate(hasta))
-    || (desde && hasta && desde > hasta) || !/^[1-9]\d*$/.test(page) || !Number.isSafeInteger(Number(page))
-    || !/^[1-9]\d*$/.test(limit) || Number(limit) > 100) return null
-  return { group: group as Group, desde, hasta, page: Number(page), limit: Number(limit),
-    patient: normalizePatientCode(params.get('patient') || ''), specialty: params.get('specialty'),
-    professional: params.get('professional'), box: params.get('box') }
+  if (
+    (group !== 'scheduled' && group !== 'confirmed' && group !== 'history') ||
+    (desde !== null && !validDate(desde)) ||
+    (hasta !== null && !validDate(hasta)) ||
+    (desde && hasta && desde > hasta) ||
+    !/^[1-9]\d*$/.test(page) ||
+    !Number.isSafeInteger(Number(page)) ||
+    !/^[1-9]\d*$/.test(limit) ||
+    Number(limit) > 100
+  )
+    return null
+  return {
+    group: group as Group,
+    desde,
+    hasta,
+    page: Number(page),
+    limit: Number(limit),
+    patient: normalizePatientCode(params.get('patient') || ''),
+    specialty: params.get('specialty'),
+    professional: params.get('professional'),
+    box: params.get('box'),
+  }
 }
 
 export function agendaReader(data: DemoData) {
-  const values = (key: 'especialidad' | 'profesional_id' | 'box') => [...new Set(data.agenda.map(row => row[key]))].sort((a, b) => a.localeCompare(b, 'es'))
+  const values = (key: 'especialidad' | 'profesional_id' | 'box') =>
+    [...new Set(data.agenda.map(row => row[key]))].sort((a, b) => a.localeCompare(b, 'es'))
   const filters = { specialty: values('especialidad'), professional: values('profesional_id'), box: values('box') }
   const previous = data.agenda.filter(row => row.estado === 'cancelada').length
   const absences = absenceCounts(data.historial_asistencia)
@@ -54,7 +79,14 @@ export function agendaReader(data: DemoData) {
       if (!days.has(day)) days.set(day, [])
       days.get(day)!.push(row)
       if (state.recoveries[cita_id]?.status === 'open')
-        slots.push({ cita_id, fecha_hora, especialidad, box, profesional_id: row.profesional_id, duracion_min: row.duracion_min })
+        slots.push({
+          cita_id,
+          fecha_hora,
+          especialidad,
+          box,
+          profesional_id: row.profesional_id,
+          duracion_min: row.duracion_min,
+        })
       if (estado === 'no_asistio') report.missed++
       const missed = absences.get(paciente_id) ?? 0
       if (['agendada', 'confirmada'].includes(estado) && fecha_hora >= reference && missed >= 2)
@@ -63,7 +95,8 @@ export function agendaReader(data: DemoData) {
     slots.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora))
     report.reminders.sort((a, b) => b.absences - a.absences || a.fecha_hora.localeCompare(b.fecha_hora))
     const dates = [...days.keys()].sort()
-    for (const rows of days.values()) rows.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora) || a.cita_id.localeCompare(b.cita_id))
+    for (const rows of days.values())
+      rows.sort((a, b) => a.fecha_hora.localeCompare(b.fecha_hora) || a.cita_id.localeCompare(b.cita_id))
 
     function collect({ desde, hasta, patient, specialty, professional, box }: Partial<Query>) {
       const groups: Record<Group, Appointment[]> = { scheduled: [], confirmed: [], history: [] }
@@ -71,9 +104,19 @@ export function agendaReader(data: DemoData) {
         if (desde && date < desde) continue
         if (hasta && date > hasta) break
         for (const row of days.get(date)!) {
-          if ((patient && !normalizePatientCode(row.paciente_id).includes(patient)) || (specialty && row.especialidad !== specialty)
-            || (professional && row.profesional_id !== professional) || (box && row.box !== box)) continue
-          const tab = row.estado === 'agendada' ? 'scheduled' : ['confirmada', 'llego'].includes(row.estado) ? 'confirmed' : 'history'
+          if (
+            (patient && !normalizePatientCode(row.paciente_id).includes(patient)) ||
+            (specialty && row.especialidad !== specialty) ||
+            (professional && row.profesional_id !== professional) ||
+            (box && row.box !== box)
+          )
+            continue
+          const tab =
+            row.estado === 'agendada'
+              ? 'scheduled'
+              : ['confirmada', 'llego'].includes(row.estado)
+                ? 'confirmed'
+                : 'history'
           groups[tab].push(row)
         }
       }
@@ -95,9 +138,15 @@ export function agendaReader(data: DemoData) {
       const total = matches.length
       const page = pagination(total, filtersQuery).page
       const start = (page - 1) * limit
-      return { state: { ...state, agenda: matches.slice(start, start + limit).map(withRisk) },
-        pagination: { desde, hasta, group, page, limit, counts, total }, filters, report, slots, nextCloseAt,
-        appointment: appointment && withRisk(appointment) }
+      return {
+        state: { ...state, agenda: matches.slice(start, start + limit).map(withRisk) },
+        pagination: { desde, hasta, group, page, limit, counts, total },
+        filters,
+        report,
+        slots,
+        nextCloseAt,
+        appointment: appointment && withRisk(appointment),
+      }
     }
   }
 }

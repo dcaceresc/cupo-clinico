@@ -3,7 +3,12 @@ import test from 'node:test'
 import { neonConfig } from '../server/db/connection.ts'
 
 test('Neon: reject missing credentials and unrelated hosts', () => {
-  for (const value of [undefined, 'postgres://example.neon.tech/db', 'postgres://u:p@example.neon.tech.invalid/db', 'http://u:p@example.neon.tech/db']) {
+  for (const value of [
+    undefined,
+    'postgres://example.neon.tech/db',
+    'postgres://u:p@example.neon.tech.invalid/db',
+    'http://u:p@example.neon.tech/db',
+  ]) {
     assert.throws(() => neonConfig(value), /Neon/)
   }
 })

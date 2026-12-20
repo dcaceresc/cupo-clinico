@@ -14,7 +14,9 @@ export function useDashboard(onTick: () => void) {
   useEffect(() => {
     const local = location.protocol === 'file:'
     setOffline(local)
-    const client = createAgendaClient(local ? JSON.parse(document.getElementById('offline-data')!.textContent) : undefined)
+    const client = createAgendaClient(
+      local ? JSON.parse(document.getElementById('offline-data')!.textContent) : undefined,
+    )
     const stop = controller.start(client, local ? undefined : restoreWorkspace())
     // Al volver a una pestaña suelen llegar juntos focus y visibilitychange.
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -70,7 +72,7 @@ export function useDashboard(onTick: () => void) {
       const elapsed = Math.max(0, controller.now() - clock.startedAt)
       const current = controller.time()
       const due = needsClockRefresh(clock, view.nextCloseAt, current)
-      if (current !== lastMinute + ':59' || due) timer = setTimeout(tick, 1000 - elapsed % 1000)
+      if (current !== lastMinute + ':59' || due) timer = setTimeout(tick, 1000 - (elapsed % 1000))
       setTime(current)
       const { busy } = controller.get()
       if (!due || busy || refreshing || performance.now() < retryAfter) return

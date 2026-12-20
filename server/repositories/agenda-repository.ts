@@ -7,7 +7,7 @@ export interface AgendaRecord {
 }
 
 export interface AgendaRepository {
-  read(key: string): Promise<{ revision: string, load(): AgendaRecord } | null>
+  read(key: string): Promise<{ revision: string; load(): AgendaRecord } | null>
   save(key: string, revision: string | null, record: AgendaRecord, previous?: AgendaState): Promise<boolean>
 }
 
@@ -28,7 +28,11 @@ export function storedAgendas(store: AgendaStore): AgendaRepository {
 
 // Durante el cambio de motor las sesiones existentes siguen escribiendo en su origen.
 // Una caída del motor principal debe propagarse para evitar crear dos copias de la sesión.
-export function routeSessions(primary: AgendaRepository, previous: AgendaRepository, destination: 'primary' | 'previous' = 'primary'): AgendaRepository {
+export function routeSessions(
+  primary: AgendaRepository,
+  previous: AgendaRepository,
+  destination: 'primary' | 'previous' = 'primary',
+): AgendaRepository {
   return {
     async read(key) {
       const active = await primary.read(key)
@@ -41,7 +45,8 @@ export function routeSessions(primary: AgendaRepository, previous: AgendaReposit
         const target = destination === 'previous' ? previous : primary
         return target.save(key, null, record)
       }
-      if (revision.startsWith('previous:')) return previous.save(key, revision.slice('previous:'.length), record, before)
+      if (revision.startsWith('previous:'))
+        return previous.save(key, revision.slice('previous:'.length), record, before)
       return primary.save(key, revision.slice('primary:'.length), record, before)
     },
   }

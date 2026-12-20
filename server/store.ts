@@ -19,14 +19,16 @@ export function fileStore(directory: string): AgendaStore {
   }
 
   async function compareAndSet(key: string, previous: string | null, next: string) {
-    const pending = (locks.get(key) ?? Promise.resolve()).catch(() => {}).then(async () => {
-      if (await read(key) !== previous) return false
-      await mkdir(directory, { recursive: true })
-      const temp = join(directory, randomUUID() + '.tmp')
-      await writeFile(temp, next)
-      await rename(temp, join(directory, key + '.json'))
-      return true
-    })
+    const pending = (locks.get(key) ?? Promise.resolve())
+      .catch(() => {})
+      .then(async () => {
+        if ((await read(key)) !== previous) return false
+        await mkdir(directory, { recursive: true })
+        const temp = join(directory, randomUUID() + '.tmp')
+        await writeFile(temp, next)
+        await rename(temp, join(directory, key + '.json'))
+        return true
+      })
     locks.set(key, pending)
     try {
       return await pending
@@ -46,7 +48,7 @@ export function redisStore(url: string, token: string): AgendaStore {
       body: JSON.stringify(args),
       signal: AbortSignal.timeout(5_000),
     })
-    const body: { error?: string, result: T } = await response.json()
+    const body: { error?: string; result: T } = await response.json()
     if (!response.ok || body.error) throw new Error('Remote storage is unavailable.')
     return body.result
   }
@@ -57,8 +59,8 @@ export function redisStore(url: string, token: string): AgendaStore {
     return 1
   `
   return {
-    read: (key) => command<string | null>('GET', prefix + key),
+    read: key => command<string | null>('GET', prefix + key),
     compareAndSet: async (key, previous, next) =>
-      await command<number>('EVAL', writeIfCurrent, 1, prefix + key, previous ?? '', next) === 1,
+      (await command<number>('EVAL', writeIfCurrent, 1, prefix + key, previous ?? '', next)) === 1,
   }
 }

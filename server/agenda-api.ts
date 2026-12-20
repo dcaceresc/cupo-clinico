@@ -21,8 +21,12 @@ export function agendaAPI(store: AgendaStore | null, now = Date.now) {
 
 const redisURL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
 const redisToken = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN
-const store = redisURL && redisToken ? redisStore(redisURL, redisToken)
-  : process.env.VERCEL ? null : fileStore(process.env.CUPO_STORE_DIRECTORY || join(process.cwd(), '.cupo-data'))
+const store =
+  redisURL && redisToken
+    ? redisStore(redisURL, redisToken)
+    : process.env.VERCEL
+      ? null
+      : fileStore(process.env.CUPO_STORE_DIRECTORY || join(process.cwd(), '.cupo-data'))
 
 // Mantener el motor actual hasta habilitar PostgreSQL explícitamente en cada entorno.
 export const legacy = legacyService(store)
@@ -48,10 +52,12 @@ export async function getAgendaService() {
   if (mode !== 'local' && mode !== 'neon') return null
   const db = getDatabase()
   if (!db) return null
-  pending ??= postgresService(db, store && storedAgendas(store), Date.now, process.env.CUPO_ROLLBACK === 'true').catch(error => {
-    pending = undefined
-    throw error
-  })
+  pending ??= postgresService(db, store && storedAgendas(store), Date.now, process.env.CUPO_ROLLBACK === 'true').catch(
+    error => {
+      pending = undefined
+      throw error
+    },
+  )
   return pending
 }
 

@@ -4,6 +4,7 @@ import Dashboard from '../components/Dashboard.tsx'
 import demo from '../data/demo.json'
 const days = [...new Set(demo.agenda.map(row => row.fecha_hora.slice(0, 10)))].sort()
 ---
+
 <!doctype html>
 <html lang="es">
   <head>
@@ -18,12 +19,19 @@ const days = [...new Set(demo.agenda.map(row => row.fecha_hora.slice(0, 10)))].s
       try {
         const saved = localStorage.getItem('cupo-clinico-theme')
         if (saved === 'dark' || saved === 'light') theme = saved
-      } catch { /* El almacenamiento puede estar deshabilitado. */ }
+      } catch {
+        /* El almacenamiento puede estar deshabilitado. */
+      }
       document.documentElement.dataset.theme = theme
     </script>
   </head>
   <body>
-    <a class="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-white focus:p-3 focus:text-christus" href="#main">Ir al contenido</a>
+    <a
+      class="sr-only focus:not-sr-only focus:fixed focus:z-50 focus:bg-white focus:p-3 focus:text-christus"
+      href="#main"
+    >
+      Ir al contenido
+    </a>
     <div id="dashboard" class="contents" data-days={JSON.stringify(days)}>
       <Dashboard days={days} />
     </div>

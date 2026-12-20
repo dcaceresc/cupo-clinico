@@ -24,7 +24,7 @@ export default function Dashboard({ days }: { days: string[] }) {
   const [clockOpen, setClockOpen] = useState(false)
   const [offer, setOffer] = useState<string>()
   const [announcement, announce] = useState('')
-  const [notice, setNotice] = useState<{ message: string, success?: boolean }>()
+  const [notice, setNotice] = useState<{ message: string; success?: boolean }>()
   const { controller, snapshot, time, offline } = useDashboard(() => {
     announce('Agenda actualizada según la hora simulada.')
   })
@@ -37,7 +37,7 @@ export default function Dashboard({ days }: { days: string[] }) {
     setOffer(undefined)
     setClockOpen(false)
     setNotice(undefined)
-    setActive(section => section === 'report' ? section : 'agenda')
+    setActive(section => (section === 'report' ? section : 'agenda'))
   }, [revision])
 
   useEffect(() => {
@@ -48,9 +48,16 @@ export default function Dashboard({ days }: { days: string[] }) {
 
   function dismissOffer(reason?: 'expired' | 'updated') {
     setOffer(undefined)
-    if (reason) setNotice({ message: reason === 'expired'
-      ? 'La oferta venció al comenzar la cita.' : 'La oferta ya fue gestionada en otra pestaña.' })
-    requestAnimationFrame(() => document.getElementById(controller.get().clock?.pendingCount ? 'slots-tab' : 'patient-search')?.focus())
+    if (reason)
+      setNotice({
+        message:
+          reason === 'expired'
+            ? 'La oferta venció al comenzar la cita.'
+            : 'La oferta ya fue gestionada en otra pestaña.',
+      })
+    requestAnimationFrame(() =>
+      document.getElementById(controller.get().clock?.pendingCount ? 'slots-tab' : 'patient-search')?.focus(),
+    )
   }
 
   function navigate(section: Section) {
@@ -60,7 +67,7 @@ export default function Dashboard({ days }: { days: string[] }) {
   }
 
   async function applyClock(at: string, fresh: boolean, reset = false) {
-    if (!await controller.perform({ action: 'clock', at }, fresh)) return
+    if (!(await controller.perform({ action: 'clock', at }, fresh))) return
     setClockOpen(false)
     announce(reset ? 'Demo reiniciada.' : 'Reloj actualizado.')
   }
@@ -70,9 +77,13 @@ export default function Dashboard({ days }: { days: string[] }) {
     if (recovery === 'open') {
       setNotice(undefined)
       setOffer(id)
-    } else setNotice({ message: recovery === 'late'
-      ? 'Cancelación tardía. Quedaba menos de una hora y el cupo no se liberó.'
-      : 'Cupo sin reasignar. No quedan pacientes elegibles.' })
+    } else
+      setNotice({
+        message:
+          recovery === 'late'
+            ? 'Cancelación tardía. Quedaba menos de una hora y el cupo no se liberó.'
+            : 'Cupo sin reasignar. No quedan pacientes elegibles.',
+      })
   }
 
   function reply(patient: string, result: Outcome) {
@@ -83,48 +94,106 @@ export default function Dashboard({ days }: { days: string[] }) {
     dismissOffer()
   }
 
-  const loading = <p className="p-4 text-muted" role="status">Cargando…</p>
-  return <QueryClientProvider client={controller.cache}>
-    <DashboardContext.Provider value={controller}>
-      <AppHeader time={time} manager={manager} busy={busy} ready={Boolean(clock)}
-        onProfile={isManager => navigate(isManager ? 'report' : 'agenda')}
-        onClock={() => setClockOpen(true)}
-        onReset={async () => {
-          if (await confirmReset()) await applyClock(reference, true, true)
-        }} />
-      <Navigation active={active} onSelect={navigate} />
-      <main id="main" className="min-w-0 flex-1">
-        <div className="page-width py-5 lg:pb-8" key={revision}>
-          <SectionTitle active={active} />
-          <p id="api-feedback" className="api-feedback" role="status" hidden={!error}>{error}
-            {error && <button className="ml-3 underline" onClick={() => controller.refresh()}>Reintentar</button>}
-          </p>
-          <p id="slot-outcome" role="status" className={'callout mb-4 ' + (notice?.success ? 'success' : 'late')}
-            hidden={!notice}>{notice?.message}</p>
-          <Activity mode={active === 'agenda' ? 'visible' : 'hidden'}>
-            <Agenda days={days} controller={controller} snapshot={snapshot} onOffer={setOffer} onDetail={setDetail} />
-          </Activity>
-          {visited.includes('waiting') && <Activity mode={active === 'waiting' ? 'visible' : 'hidden'}>
-            <Suspense fallback={loading}><WaitingList /></Suspense>
-          </Activity>}
-          {visited.includes('report') && <Activity mode={manager ? 'visible' : 'hidden'}>
-            <Suspense fallback={loading}><Reports /></Suspense>
-          </Activity>}
+  const loading = (
+    <p className="p-4 text-muted" role="status">
+      Cargando…
+    </p>
+  )
+  return (
+    <QueryClientProvider client={controller.cache}>
+      <DashboardContext.Provider value={controller}>
+        <AppHeader
+          time={time}
+          manager={manager}
+          busy={busy}
+          ready={Boolean(clock)}
+          onProfile={isManager => navigate(isManager ? 'report' : 'agenda')}
+          onClock={() => setClockOpen(true)}
+          onReset={async () => {
+            if (await confirmReset()) await applyClock(reference, true, true)
+          }}
+        />
+        <Navigation active={active} onSelect={navigate} />
+        <main id="main" className="min-w-0 flex-1">
+          <div className="page-width py-5 lg:pb-8" key={revision}>
+            <SectionTitle active={active} />
+            <p id="api-feedback" className="api-feedback" role="status" hidden={!error}>
+              {error}
+              {error && (
+                <button className="ml-3 underline" onClick={() => controller.refresh()}>
+                  Reintentar
+                </button>
+              )}
+            </p>
+            <p
+              id="slot-outcome"
+              role="status"
+              className={'callout mb-4 ' + (notice?.success ? 'success' : 'late')}
+              hidden={!notice}
+            >
+              {notice?.message}
+            </p>
+            <Activity mode={active === 'agenda' ? 'visible' : 'hidden'}>
+              <Agenda days={days} controller={controller} snapshot={snapshot} onOffer={setOffer} onDetail={setDetail} />
+            </Activity>
+            {visited.includes('waiting') && (
+              <Activity mode={active === 'waiting' ? 'visible' : 'hidden'}>
+                <Suspense fallback={loading}>
+                  <WaitingList />
+                </Suspense>
+              </Activity>
+            )}
+            {visited.includes('report') && (
+              <Activity mode={manager ? 'visible' : 'hidden'}>
+                <Suspense fallback={loading}>
+                  <Reports />
+                </Suspense>
+              </Activity>
+            )}
+          </div>
+        </main>
+        <AppFooter offline={offline} />
+        <Suspense fallback={loading}>
+          {clockOpen && clock && (
+            <ClockDialog
+              days={days}
+              view={clock}
+              hasSession={snapshot.version > 0}
+              time={time}
+              busy={busy}
+              error={error}
+              onDismiss={() => setClockOpen(false)}
+              onApply={applyClock}
+            />
+          )}
+          {detail && !manager && (
+            <AppointmentDetail
+              id={detail}
+              time={time}
+              busy={busy}
+              controller={controller}
+              onCancel={cancel}
+              onDismiss={() => setDetail(undefined)}
+            />
+          )}
+          {offer && !manager && (
+            <OfferDialog
+              id={offer}
+              time={time}
+              controller={controller}
+              busy={busy}
+              onReply={reply}
+              onDismiss={reason => {
+                if (!reason) announce('Oferta pendiente en Cupos disponibles.')
+                dismissOffer(reason)
+              }}
+            />
+          )}
+        </Suspense>
+        <div id="announcement" role="status" className="sr-only">
+          {announcement}
         </div>
-      </main>
-      <AppFooter offline={offline} />
-      <Suspense fallback={loading}>
-        {clockOpen && clock && <ClockDialog days={days} view={clock} hasSession={snapshot.version > 0} time={time} busy={busy} error={error}
-          onDismiss={() => setClockOpen(false)} onApply={applyClock} />}
-        {detail && !manager && <AppointmentDetail id={detail} time={time} busy={busy}
-          controller={controller} onCancel={cancel} onDismiss={() => setDetail(undefined)} />}
-        {offer && !manager && <OfferDialog id={offer} time={time} controller={controller}
-          busy={busy} onReply={reply} onDismiss={reason => {
-            if (!reason) announce('Oferta pendiente en Cupos disponibles.')
-            dismissOffer(reason)
-          }} />}
-      </Suspense>
-      <div id="announcement" role="status" className="sr-only">{announcement}</div>
-    </DashboardContext.Provider>
-  </QueryClientProvider>
+      </DashboardContext.Provider>
+    </QueryClientProvider>
+  )
 }

@@ -11,8 +11,8 @@ export function useResource<K extends Name>(name: K, params: Params = {}, enable
   return useQuery({
     ...controller.options(name, params),
     enabled: enabled && Boolean(controller.get().clock),
-    placeholderData: (previous, query) => name === 'appointments' && query?.queryKey[0] === controller.get().workspace
-      ? previous : undefined,
+    placeholderData: (previous, query) =>
+      name === 'appointments' && query?.queryKey[0] === controller.get().workspace ? previous : undefined,
     select: result => result.data,
   })
 }
@@ -33,7 +33,13 @@ export function usePage<K extends 'waiting' | 'reminders' | 'offers' | 'slots' |
   const query = useResource(name, { ...params, page, limit: pageSize }, search === input)
   const pagination = query.data?.pagination
   return {
-    query, reset: () => setPage(1),
-    controls: { page: pagination?.page ?? page, total: pagination?.total ?? 0, onChange: setPage, busy: query.isPending },
+    query,
+    reset: () => setPage(1),
+    controls: {
+      page: pagination?.page ?? page,
+      total: pagination?.total ?? 0,
+      onChange: setPage,
+      busy: query.isPending,
+    },
   }
 }

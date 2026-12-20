@@ -18,7 +18,8 @@ test('Local database scripts always select isolated loopback targets', () => {
 test('Local database settings reject missing passwords, invalid ports and shared ports', () => {
   assert.throws(() => localConfig('development', {}), /CUPO_DB_PASSWORD/)
   for (const port of ['0', '65536', 'tcp', '55432']) {
-    assert.throws(() => localConfig('test', { CUPO_DB_PASSWORD: 'example', CUPO_TEST_DB_PORT: port }),
-      { message: 'Invalid local database settings: CUPO_TEST_DB_PORT' })
+    assert.throws(() => localConfig('test', { CUPO_DB_PASSWORD: 'example', CUPO_TEST_DB_PORT: port }), {
+      message: 'Invalid local database settings: CUPO_TEST_DB_PORT',
+    })
   }
 })

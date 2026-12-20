@@ -24,9 +24,14 @@ async function parseBody(request: Request): Promise<AgendaRequest | Response> {
   } catch {
     return failure('invalidJson')
   }
-  if (!input || typeof input.action !== 'string' || !knownAction(input.action)
-    || (!['clock', 'tick'].includes(input.action) && typeof input.id !== 'string')
-    || !Number.isSafeInteger(input.version)) return failure('invalidAction')
+  if (
+    !input ||
+    typeof input.action !== 'string' ||
+    !knownAction(input.action) ||
+    (!['clock', 'tick'].includes(input.action) && typeof input.id !== 'string') ||
+    !Number.isSafeInteger(input.version)
+  )
+    return failure('invalidAction')
   return input
 }
 

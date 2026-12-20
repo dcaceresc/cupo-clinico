@@ -27,7 +27,13 @@ export function resourceQuery(resource: Resource, params: URLSearchParams, id = 
   return { ...query, ...extra.data, resource, id }
 }
 
-export async function readResource(request: Request, workspace: string | null, resource: Resource, id?: string, read = reader) {
+export async function readResource(
+  request: Request,
+  workspace: string | null,
+  resource: Resource,
+  id?: string,
+  read = reader,
+) {
   if (!['GET', 'HEAD'].includes(request.method)) return apiError('method', 'GET, HEAD')
   const query = resourceQuery(resource, new URL(request.url).searchParams, id)
   if (!query) return apiError('invalidQuery')

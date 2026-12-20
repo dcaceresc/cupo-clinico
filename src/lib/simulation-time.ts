@@ -27,10 +27,13 @@ export function needsClockRefresh(clock: Clock | null, nextCloseAt: string | nul
 }
 
 export function validTime(at: unknown): at is string {
-  return typeof at === 'string' && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(at)
-    && Number.isFinite(stamp(at))
-    && localTime(stamp(at)).slice(0, at.length) === at
-    && at >= firstMinute
+  return (
+    typeof at === 'string' &&
+    /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(at) &&
+    Number.isFinite(stamp(at)) &&
+    localTime(stamp(at)).slice(0, at.length) === at &&
+    at >= firstMinute
+  )
 }
 
 export function automaticCloseTime(row: Appointment) {
