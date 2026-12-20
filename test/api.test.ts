@@ -5,8 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
-import endpoint from '../api/agenda.ts'
-import { agendaAPI } from '../server/agenda-api.ts'
+import { agendaAPI, handleAgenda } from '../server/agenda-api.ts'
 import { fileStore } from '../server/store.ts'
 
 test('R5: persist offers and reject deletion and stale concurrent changes', async () => {
@@ -158,9 +157,9 @@ test('R1/R2: persist the clock and reject rewinds without changing the session',
   }
 })
 
-test('R1: serve the typed agenda through the Vercel entry point', async () => {
+test('R1: serve the typed agenda through the legacy HTTP handler', async () => {
   const url = 'http://localhost/api/agenda?group=confirmed&appointment=CIT-0068&limit=7'
-  const response = await endpoint.fetch(new Request(url))
+  const response = await handleAgenda(new Request(url))
   assert.equal(response.status, 200)
   assert.equal(response.headers.get('Cache-Control'), 'no-store')
   const result: AgendaResponse = await response.json()

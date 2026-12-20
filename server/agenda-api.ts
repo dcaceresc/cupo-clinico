@@ -1,4 +1,4 @@
-import { postgresAPI } from './postgres-api.ts'
+import { postgresService } from './postgres-api.ts'
 import { connect, neonConfig } from './db/connection.ts'
 import { connectLocal } from './db/local.ts'
 import type { AgendaStore } from './store.ts'
@@ -10,10 +10,13 @@ import { storedAgendas } from './repositories/agenda-repository.ts'
 import { createAgendaService } from './services/agenda-service.ts'
 import { agendaHandler, failure } from './agenda-http.ts'
 
-export function agendaAPI(store: AgendaStore | null, now = Date.now) {
+function legacyService(store: AgendaStore | null, now = Date.now) {
   const repository = store && storedAgendas(store)
-  const service = createAgendaService({ repository, data, now, newId: randomUUID })
-  return agendaHandler(service)
+  return createAgendaService({ repository, data, now, newId: randomUUID })
+}
+
+export function agendaAPI(store: AgendaStore | null, now = Date.now) {
+  return agendaHandler(legacyService(store, now))
 }
 
 const redisURL = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL
@@ -22,7 +25,7 @@ const store = redisURL && redisToken ? redisStore(redisURL, redisToken)
   : process.env.VERCEL ? null : fileStore(process.env.CUPO_STORE_DIRECTORY || join(process.cwd(), '.cupo-data'))
 
 // Mantener el motor actual hasta habilitar PostgreSQL explícitamente en cada entorno.
-const legacy = agendaAPI(store)
+const legacy = legacyService(store)
 let pending: Promise<typeof legacy> | undefined
 
 async function setupPostgres(mode: string) {
@@ -31,23 +34,28 @@ async function setupPostgres(mode: string) {
   if (mode === 'neon' && !process.env.VERCEL && !process.env.DATABASE_URL) process.loadEnvFile('.env.local')
   const connection = mode === 'local' ? connectLocal('development') : connect(neonConfig(process.env.DATABASE_URL))
   try {
-    return await postgresAPI(connection.db, store && storedAgendas(store), Date.now, process.env.CUPO_ROLLBACK === 'true')
+    return await postgresService(connection.db, store && storedAgendas(store), Date.now, process.env.CUPO_ROLLBACK === 'true')
   } catch (error) {
     await connection.close()
     throw error
   }
 }
 
-export async function handleAgenda(request: Request) {
+export async function getAgendaService() {
   const mode = process.env.CUPO_STORAGE ?? 'legacy'
-  if (mode === 'legacy') return legacy(request)
-  if (mode !== 'local' && mode !== 'neon') return failure('unconfigured')
+  if (mode === 'legacy') return legacy
+  if (mode !== 'local' && mode !== 'neon') return null
+  pending ??= setupPostgres(mode).catch(error => {
+    pending = undefined
+    throw error
+  })
+  return pending
+}
+
+export async function handleAgenda(request: Request) {
   try {
-    pending ??= setupPostgres(mode).catch(error => {
-      pending = undefined
-      throw error
-    })
-    return (await pending)(request)
+    const service = await getAgendaService()
+    return service ? await agendaHandler(service)(request) : failure('unconfigured')
   } catch {
     return failure('unavailable')
   }

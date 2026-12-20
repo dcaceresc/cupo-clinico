@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 
-const dist = new URL('../dist/', import.meta.url)
+const dist = new URL('../dist/client/', import.meta.url)
 const html = await readFile(new URL('index.html', dist), 'utf8')
 const stylesheet = html.match(/<link rel="stylesheet" href="(\/_astro\/[^"]+\.css)">/)
 const script = html.match(/<script type="module" src="(\/_astro\/[^"]+\.js)"><\/script>/)
@@ -18,4 +18,4 @@ const offline = html
 ${mdi}</template></body>`)
   .replace(stylesheet[0], () => `<style>${css}</style>`)
   .replace(script[0], () => `<script id="offline-data" type="application/json">${data}</script><script type="module">${js.replaceAll(/<\/script/gi, '<\\/script')}</script>`)
-await writeFile(new URL('demo-local.html', dist), offline)
+await writeFile(new URL('../demo-local.html', dist), offline)

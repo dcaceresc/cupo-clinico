@@ -6,8 +6,40 @@
     "description": "Agenda ambulatoria y reasignación de cupos con datos ficticios. La fecha de referencia de la demo es 2026-12-16 12:00. Las fechas y horas se envían en hora local simulada."
   },
   "servers": [{ "url": "/", "description": "Servidor de la aplicación" }],
-  "tags": [{ "name": "Agenda" }],
+  "tags": [{ "name": "Agenda" }, { "name": "Sesión" }],
   "paths": {
+    "/api/v1/session": {
+      "get": {
+        "tags": ["Sesión"],
+        "operationId": "getSession",
+        "summary": "Consultar la versión de la sesión y la hora del servidor",
+        "description": "Omite workspace para consultar el estado inicial sin crear una sesión. Con una sesión existente se procesan los vencimientos pendientes antes de devolver la versión actual.",
+        "parameters": [
+          { "name": "workspace", "in": "query", "description": "UUID v4 en minúsculas. Si se envía, debe tener un único valor.", "schema": { "type": "string", "format": "uuid" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "Metadatos de la sesión sin datos clínicos",
+            "content": { "application/json": { "schema": {
+              "type": "object", "required": ["data"],
+              "properties": { "data": {
+                "type": "object", "required": ["workspace", "version", "serverNow"],
+                "properties": {
+                  "workspace": { "type": ["string", "null"], "format": "uuid" },
+                  "version": { "type": "integer", "minimum": 0 },
+                  "serverNow": { "type": "integer", "description": "Tiempo Unix del servidor en milisegundos" }
+                }
+              } }
+            } } }
+          },
+          "400": { "description": "Parámetro inválido o repetido", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "404": { "description": "Sesión inexistente", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "409": { "description": "Cambios simultáneos", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "503": { "description": "Almacenamiento no disponible", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } },
+          "default": { "description": "Error de la API", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ApiError" } } } }
+        }
+      }
+    },
     "/api/agenda": {
       "parameters": [
         { "$ref": "#/components/parameters/Workspace" },
@@ -102,6 +134,13 @@
       }
     },
     "schemas": {
+      "ApiError": {
+        "type": "object", "required": ["error"],
+        "properties": { "error": {
+          "type": "object", "required": ["code", "message"],
+          "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+        } }
+      },
       "Sesion": {
         "type": "object",
         "required": ["version", "state", "pagination"],
