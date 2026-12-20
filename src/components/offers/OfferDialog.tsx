@@ -1,3 +1,4 @@
+import { DetailSkeleton } from '../ui/Skeleton.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { Outcome } from '../../lib/dashboard/agenda-client.ts'
 import { useResource } from '../../hooks/useResource.ts'
@@ -58,34 +59,45 @@ export default function OfferDialog({ id, time, busy, controller, onDismiss, onR
       <div className="px-5 pb-5">
         <QueryStatus query={detail} />
         <QueryStatus query={pending} />
-        {row && offer && (
-          <div id="offers">
-            <div className="flex items-center gap-3 py-4">
-              <span className="metric-icon">
-                <Icon name="clock-outline" />
-              </span>
-              <div>
-                <strong>
-                  {asDate(row.fecha_hora)} · {row.fecha_hora.slice(11)} · {row.especialidad}
-                </strong>
-                <small>
-                  {id} · Box {row.box} · {row.duracion_min} min
-                </small>
+        {busy || detail.isPending || pending.isPending ? (
+          <DetailSkeleton offer message={busy ? 'Registrando respuesta…' : 'Cargando oferta del cupo…'} />
+        ) : (
+          row &&
+          offer && (
+            <div id="offers">
+              <div className="flex items-center gap-3 py-4">
+                <span className="metric-icon">
+                  <Icon name="clock-outline" />
+                </span>
+                <div>
+                  <strong>
+                    {asDate(row.fecha_hora)} · {row.fecha_hora.slice(11)} · {row.especialidad}
+                  </strong>
+                  <small>
+                    {id} · Box {row.box} · {row.duracion_min} min
+                  </small>
+                </div>
+              </div>
+              <div className="callout" role="status">
+                <strong>Oferta en curso · {offer.paciente_id}</strong>
+                <p>
+                  Prioridad {offer.priority.toLowerCase()} · Ingreso {asDate(offer.entered)}
+                </p>
+              </div>
+              <ClockCaption time={time} />
+              <div className="reply-actions">
+                {(['rejected', 'unanswered', 'accepted'] as const).map(reply => (
+                  <Button
+                    key={reply}
+                    action={reply}
+                    data-reply={reply}
+                    disabled={busy}
+                    onClick={() => respond(reply)}
+                  />
+                ))}
               </div>
             </div>
-            <div className="callout" role="status">
-              <strong>Oferta en curso · {offer.paciente_id}</strong>
-              <p>
-                Prioridad {offer.priority.toLowerCase()} · Ingreso {asDate(offer.entered)}
-              </p>
-            </div>
-            <ClockCaption time={time} />
-            <div className="reply-actions">
-              {(['rejected', 'unanswered', 'accepted'] as const).map(reply => (
-                <Button key={reply} action={reply} data-reply={reply} disabled={busy} onClick={() => respond(reply)} />
-              ))}
-            </div>
-          </div>
+          )
         )}
         <p className="feedback" role="status" id="offer-feedback">
           {feedback}

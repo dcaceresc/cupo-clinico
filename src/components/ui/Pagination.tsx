@@ -22,7 +22,7 @@ export function Pagination({ prefix = '', label, page, total, empty, busy, capti
       aria-label={label}
     >
       <span id={prefix + 'pages-caption'} aria-live="polite">
-        {caption ?? (total ? range : empty)}
+        {caption ?? (busy ? 'Cargando…' : total ? range : empty)}
       </span>
       <div>
         <IconButton

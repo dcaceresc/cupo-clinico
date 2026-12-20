@@ -1,3 +1,6 @@
+import { IconButton } from './ui/Button.tsx'
+import { DetailSkeleton, Skeleton } from './ui/Skeleton.tsx'
+import { Dialog } from './ui/Dialog.tsx'
 import { QueryClientProvider } from '@tanstack/react-query'
 import { DashboardContext } from '../hooks/useResource.ts'
 import { Activity, lazy, Suspense, useEffect, useState } from 'react'
@@ -95,9 +98,12 @@ export default function Dashboard({ days }: { days: string[] }) {
   }
 
   const loading = (
-    <p className="p-4 text-muted" role="status">
-      Cargando…
-    </p>
+    <div className="panel space-y-4 p-5" role="status">
+      <span className="sr-only">Cargando…</span>
+      <Skeleton className="h-6 w-52" />
+      <Skeleton className="h-10 w-full" />
+      <Skeleton className="h-10 w-full" />
+    </div>
   )
   return (
     <QueryClientProvider client={controller.cache}>
@@ -153,7 +159,35 @@ export default function Dashboard({ days }: { days: string[] }) {
           </div>
         </main>
         <AppFooter offline={offline} />
-        <Suspense fallback={loading}>
+        <Suspense
+          fallback={
+            detail || offer ? (
+              <Dialog
+                id="loading-dialog"
+                title="loading-title"
+                busy={false}
+                onDismiss={() => (offer ? dismissOffer() : setDetail(undefined))}
+              >
+                <div className="detail-header">
+                  <h2 id="loading-title">{offer ? 'Gestión de cupos' : 'Detalle de cita'}</h2>
+                  <IconButton
+                    action="close"
+                    label="Cerrar"
+                    onClick={() => (offer ? dismissOffer() : setDetail(undefined))}
+                  />
+                </div>
+                <div className="px-5">
+                  <DetailSkeleton
+                    offer={Boolean(offer)}
+                    message={offer ? 'Cargando oferta del cupo…' : 'Cargando detalle de cita…'}
+                  />
+                </div>
+              </Dialog>
+            ) : (
+              loading
+            )
+          }
+        >
           {clockOpen && clock && (
             <ClockDialog
               days={days}

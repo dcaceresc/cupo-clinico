@@ -1,3 +1,4 @@
+import { TableSkeleton } from '../ui/Skeleton.tsx'
 import { useState } from 'react'
 import { usePage } from '../../hooks/useResource.ts'
 import { QueryStatus } from '../ui/QueryStatus.tsx'
@@ -78,7 +79,8 @@ export default function OfferHistory() {
               <th>Respondida</th>
             </tr>
           </thead>
-          <tbody id="offer-history">
+          <tbody id="offer-history" aria-busy={query.isPending}>
+            {query.isPending && <TableSkeleton columns={5} />}
             {query.data?.items.map(row => (
               <tr key={row.id}>
                 <td>{row.cita_id}</td>

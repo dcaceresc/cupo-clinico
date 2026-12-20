@@ -82,9 +82,9 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
         <h2 id="schedule-title" className="sr-only">
           Citas
         </h2>
-        {[specialties, professionals, boxes, query].map(
-          (result, index) => result.error && <QueryStatus key={index} query={result} />,
-        )}
+        {[specialties, professionals, boxes, query].map((result, index) => (
+          <QueryStatus key={index} query={result} />
+        ))}
         <div id="patient-filter" hidden={slots}>
           <div className="agenda-calendar" role="group" aria-label="Navegar por día">
             <label htmlFor="agenda-day" className="font-bold max-sm:sr-only">
@@ -175,7 +175,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
             </button>
           </div>
         </div>
-        {slots && <SlotRows onOffer={onOffer} />}
+        {slots && <SlotRows onOffer={onOffer} count={count} />}
         <div id="appointments" hidden={slots}>
           <div className="overflow-x-auto">
             <table>

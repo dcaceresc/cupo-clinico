@@ -1,7 +1,7 @@
 import { ApiError } from '../../lib/dashboard/agenda-client.ts'
 
 interface Props {
-  query: { isPending: boolean; error: Error | null; refetch: () => unknown }
+  query: { error: Error | null; refetch: () => unknown }
 }
 
 export function QueryStatus({ query }: Props) {
@@ -14,9 +14,5 @@ export function QueryStatus({ query }: Props) {
         </button>
       </div>
     )
-  return query.isPending ? (
-    <p className="p-4 text-muted" role="status">
-      Cargando…
-    </p>
-  ) : null
+  return null
 }

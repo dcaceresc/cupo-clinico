@@ -159,3 +159,47 @@ test('CA1: load only visible resources and reuse cached pages without polling', 
   checkPaths()
   expect(duplicates).toEqual([])
 })
+
+test('R2/R5: show progress until cancellation, offer and slot requests finish', async ({ page }) => {
+  await page.goto('/')
+  await setClock(page, '08:55')
+  await openAppointment(page, 'PAC-200', 'CIT-0068')
+
+  async function hold(path: string) {
+    const gate = Promise.withResolvers<void>()
+    await page.route(
+      path,
+      async route => {
+        await gate.promise
+        await route.continue()
+      },
+      { times: 1 },
+    )
+    return gate.resolve
+  }
+  const cancel = await hold('**/api/v1/appointments/CIT-0068/cancel?*')
+  const offer = await hold('**/api/v1/offers?*')
+  await page.locator('[data-status=cancelada]').click()
+  await expect(page.locator('#detail')).toContainText('Cancelando cita…')
+  await expect(page.locator('#detail .detail-actions span').first()).toBeVisible()
+  await expect(page.locator('#slots-tab')).toBeHidden()
+  await page.locator('#appointment-detail').screenshot({ path: test.info().outputPath('cancel.png') })
+  cancel()
+  await expect(page.locator('#offer-dialog')).toContainText('Cargando oferta del cupo…')
+  await expect(page.locator('[data-reply]')).toHaveCount(0)
+  await page.locator('#offer-dialog').screenshot({ path: test.info().outputPath('offer.png') })
+  offer()
+  await expect(page.locator('#offers')).toContainText('PAC-022')
+  await page.keyboard.press('Escape')
+  const slots = await hold('**/api/v1/slots?*')
+  await page.locator('#slots-tab').click()
+  await expect(page.locator('#slot-rows[aria-busy=true] .loading-row')).toHaveCount(1)
+  await expect(page.locator('#slots-pages-caption')).toHaveText('Cargando…')
+  slots()
+  await page.locator('[data-slot="CIT-0068"]').click()
+  const reply = await hold('**/api/v1/offers/*/response?*')
+  await page.locator('[data-reply=rejected]').click()
+  await expect(page.locator('#offer-dialog')).toContainText('Registrando respuesta…')
+  reply()
+  await expect(page.locator('#offers')).toContainText('PAC-014')
+})

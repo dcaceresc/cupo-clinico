@@ -1,3 +1,4 @@
+import { TableSkeleton } from '../ui/Skeleton.tsx'
 import { useState } from 'react'
 import { usePage, useResource } from '../../hooks/useResource.ts'
 import { QueryStatus } from '../ui/QueryStatus.tsx'
@@ -44,7 +45,7 @@ export default function WaitingList() {
           }}
         />
       </div>
-      {centers.error && <QueryStatus query={centers} />}
+      <QueryStatus query={centers} />
       <QueryStatus query={query} />
       <div className="overflow-x-auto">
         <table aria-labelledby="waiting-title">
@@ -57,7 +58,8 @@ export default function WaitingList() {
               <th scope="col">Prioridad</th>
             </tr>
           </thead>
-          <tbody id="waiting-rows">
+          <tbody id="waiting-rows" aria-busy={query.isPending}>
+            {query.isPending && <TableSkeleton columns={5} />}
             {query.data?.items.map(row => (
               <tr key={row.paciente_id + row.especialidad + row.centro_id}>
                 <td className="whitespace-nowrap font-bold tabular-nums">

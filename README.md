@@ -205,6 +205,8 @@ Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repet
 
 ### Carga por vista y caché
 
+Al [cancelar una cita](docs/screenshots/cancellation-loading.png), el detalle mantiene visibles el paciente y el horario mientras el servidor procesa el cambio. Si se libera el cupo, el diálogo de [gestión de cupos](docs/screenshots/offer-loading.png) muestra el estado de carga hasta recibir la oferta. Las acciones vuelven a estar disponibles al terminar la operación. Los indicadores respetan la preferencia de movimiento reducido.
+
 La primera visita consulta la sesión y el reloj. Con el día simulado resuelto, pide la página de citas y los catálogos de especialidades, profesionales y boxes. La lista de espera solicita su página y los centros al abrirla. El detalle de cita consulta la ficha y sus eventos. Jefatura solicita indicadores y recordatorios, y carga el historial al seleccionar su pestaña.
 
 React difiere las vistas secundarias con `React.lazy`. TanStack Query separa la caché en memoria por sesión, recurso y parámetros, comparte peticiones simultáneas y cancela los fetch obsoletos. Los resultados de agenda, espera, cupos, indicadores y recordatorios se mantienen frescos 30 segundos. Los eventos y ofertas duran un minuto, los profesionales, centros y boxes una hora, y las especialidades un día. El detalle y el reloj se consultan bajo demanda. Al escribir se invalidan los recursos afectados. Una sesión nueva limpia la caché.
