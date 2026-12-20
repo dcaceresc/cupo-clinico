@@ -27,5 +27,7 @@ for (let run = 0; run < 31; run++) {
   assert.deepEqual(result.map(key), expected)
 }
 times.sort((a, b) => a - b)
-console.log(`Node ${process.version} · ${state.waiting.length} people · ${state.agenda.length} appointments · ${times.length} runs`)
+console.log(
+  `Node ${process.version} · ${state.waiting.length} people · ${state.agenda.length} appointments · ${times.length} runs`,
+)
 console.log(`Order verified. Median candidate filtering and sorting time: ${times[15].toFixed(2)} ms`)

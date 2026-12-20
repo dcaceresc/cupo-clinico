@@ -16,8 +16,17 @@ export function Dialog({ id, title, busy, onDismiss, children }: Props) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog id={id} ref={ref} aria-labelledby={title} onCancel={event => {
-    event.preventDefault()
-    if (!busy) onDismiss()
-  }}>{children}</dialog>
+  return (
+    <dialog
+      id={id}
+      ref={ref}
+      aria-labelledby={title}
+      onCancel={event => {
+        event.preventDefault()
+        if (!busy) onDismiss()
+      }}
+    >
+      {children}
+    </dialog>
+  )
 }

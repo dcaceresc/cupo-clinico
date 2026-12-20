@@ -7,7 +7,7 @@ export type NextStatus = Exclude<Status, 'agendada'>
 export type Priority = 'Alta' | 'Media' | 'Baja'
 export type Appointment = DemoData['agenda'][number] & { estado: Status }
 export type WaitingEntry = DemoData['lista_espera'][number] & { prioridad: Priority }
-export type Clock = { at: string, startedAt: number, day?: string }
+export type Clock = { at: string; startedAt: number; day?: string }
 export type Reply = 'accepted' | 'rejected' | 'unanswered'
 
 export interface Offer {
@@ -31,22 +31,22 @@ export interface AgendaState {
   agenda: Appointment[]
   waiting: WaitingEntry[]
   recoveries: Record<string, Recovery>
-  events: { appointment: string, at: string, label: string, detail: string, actor: string }[]
+  events: { appointment: string; at: string; label: string; detail: string; actor: string }[]
   clock?: Clock
 }
 
 export type AgendaAction =
-  | { action: 'tick', id?: string }
-  | { action: 'clock', at: string, id?: string }
-  | { action: 'cancel', id: string, at?: string }
-  | { action: 'respond', id: string, reply: Reply, at?: string }
-  | { action: 'transition', id: string, status: NextStatus, at?: string }
+  | { action: 'tick'; id?: string }
+  | { action: 'clock'; at: string; id?: string }
+  | { action: 'cancel'; id: string; at?: string }
+  | { action: 'respond'; id: string; reply: Reply; at?: string }
+  | { action: 'transition'; id: string; status: NextStatus; at?: string }
 
 export type AgendaRequest = AgendaAction & { version: number }
 
 // La API v1 identifica al destinatario de la oferta y nunca recibe la hora de una transición.
 export type AgendaMutation =
-  | { action: 'clock', at: string, version: number }
-  | { action: 'transition', id: string, status: NextStatus, version: number }
-  | { action: 'offer', id: string, version: number }
-  | { action: 'reply', id: string, patient: string, reply: Reply, version: number }
+  | { action: 'clock'; at: string; version: number }
+  | { action: 'transition'; id: string; status: NextStatus; version: number }
+  | { action: 'offer'; id: string; version: number }
+  | { action: 'reply'; id: string; patient: string; reply: Reply; version: number }

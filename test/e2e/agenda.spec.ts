@@ -1,0 +1,161 @@
+import { expect, test } from '@playwright/test'
+import type { Page, Response } from '@playwright/test'
+import { resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+
+async function setClock(page: Page, time: string) {
+  await page.locator('#simulation-clock').click()
+  await page.locator('#clock-day').selectOption('2026-12-17')
+  await page.locator('#clock-time').fill(time)
+  await page.locator('#clock-apply').click()
+  await expect(page.locator('#clock-dialog')).toHaveCount(0)
+  await expect(page.locator('#agenda-day')).toHaveValue('2026-12-17')
+}
+
+async function openAppointment(page: Page, patient: string, id: string) {
+  await page.locator('[data-group="confirmed"]').click()
+  await page.locator('#patient-search').fill(patient)
+  await page.locator(`#rows:not([inert]) [data-appointment="${id}"]`).click()
+  await expect(page.locator('#detail details')).toBeVisible()
+}
+
+for (const offline of [false, true]) {
+  test(`CA1/R5: reassign a slot and review offer history ${offline ? 'offline' : 'online'}`, async ({
+    page,
+    context,
+  }) => {
+    const errors: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    if (offline) {
+      await context.setOffline(true)
+      await page.setViewportSize({ width: 375, height: 812 })
+      page.on('request', request => {
+        if (request.url().startsWith('http')) errors.push('Unexpected network request')
+      })
+    }
+    await page.goto(offline ? pathToFileURL(resolve('dist/demo-local.html')).href : '/')
+    await setClock(page, '08:55')
+    await page.reload()
+    await expect(page.locator('#agenda-day')).toHaveValue('2026-12-17')
+    await openAppointment(page, 'PAC-200', 'CIT-0068')
+    await expect(page.locator('[data-status="no_asistio"]')).toBeDisabled()
+    await page.locator('[data-status="cancelada"]').click()
+    await expect(page.locator('#offers')).toContainText('PAC-022')
+    await page.keyboard.press('Escape')
+    await page.locator('#slots-tab').click()
+    await page.locator('[data-slot="CIT-0068"]').click()
+    await page.locator('[data-reply="rejected"]').click()
+    await expect(page.locator('#offers')).toContainText('PAC-014')
+    await page.locator('[data-reply="accepted"]').click()
+    await expect(page.locator('#slot-outcome.success')).toContainText('PAC-014')
+    await page.locator('#profile').selectOption('jefa')
+    await page.locator('#reminders-tab').press('ArrowRight')
+    await expect(page.locator('#history-tab')).toHaveAttribute('aria-selected', 'true')
+    await page.locator('#history-search').fill('acepto')
+    await expect(page.locator('#offer-history tr')).toHaveCount(1)
+    await expect(page.locator('#offer-history')).toContainText('PAC-014')
+    await page.locator('#profile').selectOption('secretaria')
+    await setClock(page, '10:01')
+    await openAppointment(page, 'PAC-014', 'CIT-0068-R')
+    await page.locator('[data-status="no_asistio"]').click()
+    await expect(page.locator('#detail .no_asistio')).toBeVisible()
+    expect(errors).toEqual([])
+  })
+}
+
+test('R1: synchronize arrivals, closures and a running reset across tabs', async ({ context, page }) => {
+  const other = await context.newPage()
+  await Promise.all([page.goto('/'), other.goto('/')])
+  await expect(other.locator('#rows [data-appointment]').first()).toBeVisible()
+  await setClock(page, '09:30')
+  await expect(other.locator('#agenda-day')).toHaveValue('2026-12-17')
+  await openAppointment(other, 'PAC-193', 'CIT-0060')
+  await expect(other.locator('[data-status="no_asistio"]')).toBeDisabled()
+  await setClock(page, '09:31')
+  await expect(other.locator('[data-status="no_asistio"]')).toBeEnabled()
+  await other.locator('[data-status="llego"]').click()
+  await expect(other.locator('#detail .llego')).toBeVisible()
+  await setClock(page, '10:00')
+  await expect(other.locator('#detail .llego')).toBeVisible()
+  await page.locator('[data-group="history"]').click()
+  for (const [patient, status] of [
+    ['PAC-221', 'cancelada'],
+    ['PAC-144', 'no_asistio'],
+  ]) {
+    await page.locator('#patient-search').fill(patient)
+    await expect(
+      page
+        .locator('#rows:not([inert]) tr')
+        .filter({ hasText: patient })
+        .locator('.' + status),
+    ).toBeVisible()
+  }
+  await page.locator('#reset-demo').click()
+  await page.locator('.swal2-confirm').click()
+  await expect(other.locator('#appointment-detail')).toHaveCount(0)
+  await expect(other.locator('#patient-search')).toHaveValue('')
+  await expect(other.locator('#agenda-day')).toHaveValue('2026-12-16')
+  await expect(other.locator('#simulation-clock time')).toHaveText(/16\/12\/2026 12:00:0[1-9]/)
+})
+
+test('CA1: load only visible resources and reuse cached pages without polling', async ({ page }) => {
+  const opening: Response[] = []
+  function capture(response: Response) {
+    if (new URL(response.url()).pathname.startsWith('/api/')) opening.push(response)
+  }
+  page.on('response', capture)
+  const pending = new Set<string>()
+  const duplicates: string[] = []
+  let paths: string[] = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (!url.pathname.startsWith('/api/')) return
+    paths.push(url.pathname.replace('/api/v1/', ''))
+    if (pending.has(request.url())) duplicates.push(url.pathname)
+    pending.add(request.url())
+  })
+  page.on('requestfinished', request => pending.delete(request.url()))
+  page.on('requestfailed', request => pending.delete(request.url()))
+  function checkPaths(...expected: string[]) {
+    expect(paths.sort()).toEqual(expected.sort())
+    paths = []
+  }
+  await page.goto('/')
+  const rows = page.locator('#rows:not([inert]) [data-appointment]')
+  await expect(rows).toHaveCount(1)
+  for (const field of ['specialty', 'professional', 'box']) {
+    await expect(page.locator('#' + field + ' option').nth(1)).toBeAttached()
+  }
+  checkPaths('appointments', 'catalogs/boxes', 'catalogs/professionals', 'catalogs/specialties', 'clock', 'session')
+  page.off('response', capture)
+  expect(opening).toHaveLength(6)
+  const bodies = await Promise.all(opening.map(response => response.body()))
+  const bytes = bodies.reduce((sum, body) => sum + body.length, 0)
+  expect(bytes).toBeLessThan(10000)
+  console.log('Initial JSON bytes', bytes)
+  await page.locator('#next-day').click()
+  await expect(rows).toHaveCount(7)
+  checkPaths('appointments')
+  await page.locator('#today').click()
+  await expect(rows).toHaveCount(1)
+  checkPaths()
+  await page.locator('[data-view=waiting]').click()
+  await expect(page.locator('#waiting-rows tr strong')).toHaveCount(7)
+  await expect(page.locator('#center option').nth(1)).toBeAttached()
+  checkPaths('catalogs/centers', 'waiting-list')
+  await page.locator('#profile').selectOption('jefa')
+  await expect(page.locator('#reminders strong').first()).toBeVisible()
+  await expect(page.locator('#report-metrics strong')).toHaveCount(6)
+  checkPaths('reports/metrics', 'reports/reminders')
+  await page.locator('#history-tab').click()
+  await expect(page.locator('#offer-history .empty')).toBeVisible()
+  checkPaths('offers')
+  await page.locator('#profile').selectOption('secretaria')
+  await setClock(page, '08:55')
+  await expect(rows).toHaveCount(7)
+  await expect.poll(() => pending.size).toBe(0)
+  paths = []
+  await expect(page.locator('#simulation-clock time')).toHaveText(/08:55:0[3-9]/)
+  checkPaths()
+  expect(duplicates).toEqual([])
+})

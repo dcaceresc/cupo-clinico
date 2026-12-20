@@ -17,7 +17,13 @@ const remote = process.argv.includes('--neon')
 const env = remote ? parseEnv(readFileSync('.env.local', 'utf8')) : null
 const branch = remote ? JSON.parse(readFileSync('.neon', 'utf8')).branch : null
 const config = env && neonConfig(env.DATABASE_URL_UNPOOLED)
-if (env && (branch !== env.NEON_BRANCH || !env.NEON_BRANCH?.startsWith('cupo-pr') || !env.NEON_BRANCH_ID || config?.host?.includes('-pooler.'))) {
+if (
+  env &&
+  (branch !== env.NEON_BRANCH ||
+    !env.NEON_BRANCH?.startsWith('cupo-pr') ||
+    !env.NEON_BRANCH_ID ||
+    config?.host?.includes('-pooler.'))
+) {
   throw new Error('Expected a direct connection to a cupo-pr test branch.')
 }
 const { db, close } = config ? connect(config) : connectLocal('development')

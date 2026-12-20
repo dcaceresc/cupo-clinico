@@ -8,11 +8,18 @@ import { apiError, apiSuccess, identifier, workspaceId } from './http.ts'
 import { readResource } from './resources.ts'
 
 const transitions = {
-  confirm: 'confirmada', arrival: 'llego', attend: 'atendida', cancel: 'cancelada', 'no-show': 'no_asistio',
+  confirm: 'confirmada',
+  arrival: 'llego',
+  attend: 'atendida',
+  cancel: 'cancelada',
+  'no-show': 'no_asistio',
 } as const
 
 type Operation = keyof typeof transitions | 'reset' | 'clock' | 'offer' | 'reply'
-const at = z.string().length(16).refine(value => validTime(value) && value >= firstMinute && value <= lastMinute)
+const at = z
+  .string()
+  .length(16)
+  .refine(value => validTime(value) && value >= firstMinute && value <= lastMinute)
 const version = z.int().nonnegative()
 const resetBody = z.strictObject({ workspace: workspaceId, at: at.default(reference) })
 const clockBody = z.strictObject({ version, at })
@@ -27,7 +34,8 @@ function parseMutation(operation: Exclude<Operation, 'reset'>, id: string, body:
   }
   if (operation === 'reply') {
     const [appointment, patient, extra] = id.split(/:|%3a/i)
-    if (extra !== undefined || !identifier.safeParse(appointment).success || !identifier.safeParse(patient).success) return null
+    if (extra !== undefined || !identifier.safeParse(appointment).success || !identifier.safeParse(patient).success)
+      return null
     const parsed = replyBody.safeParse(body)
     return parsed.success ? { action: 'reply', id: appointment, patient, ...parsed.data } : null
   }
@@ -66,7 +74,13 @@ async function jsonBody(request: Request): Promise<unknown> {
   }
 }
 
-export async function writeResource(request: Request, workspace: string | null, operation: Operation, id = '', service = getAgendaService) {
+export async function writeResource(
+  request: Request,
+  workspace: string | null,
+  operation: Operation,
+  id = '',
+  service = getAgendaService,
+) {
   const clock = operation === 'clock'
   if (request.method !== (clock ? 'PUT' : 'POST')) return apiError('method', clock ? 'GET, HEAD, PUT' : 'POST')
   const params = new URL(request.url).searchParams

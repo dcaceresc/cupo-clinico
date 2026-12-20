@@ -13,13 +13,23 @@ export type Transaction = Parameters<Parameters<Database['transaction']>[0]>[0]
 export function neonConfig(value: string | undefined): PoolConfig {
   if (!value || !URL.canParse(value)) throw new Error('Missing or invalid Neon URL.')
   const url = new URL(value)
-  if (!['postgres:', 'postgresql:'].includes(url.protocol) || !url.hostname.endsWith('.neon.tech')
-    || !url.username || !url.password || url.pathname.length < 2) throw new Error('Invalid Neon connection.')
+  if (
+    !['postgres:', 'postgresql:'].includes(url.protocol) ||
+    !url.hostname.endsWith('.neon.tech') ||
+    !url.username ||
+    !url.password ||
+    url.pathname.length < 2
+  )
+    throw new Error('Invalid Neon connection.')
   // No propagar parámetros de conexión que puedan sustituir el host o la validación TLS.
   return {
-    host: url.hostname, port: Number(url.port || 5432),
-    user: decodeURIComponent(url.username), password: decodeURIComponent(url.password),
-    database: decodeURIComponent(url.pathname.slice(1)), ssl: { rejectUnauthorized: true },
-    enableChannelBinding: true, connectionTimeoutMillis: 15_000,
+    host: url.hostname,
+    port: Number(url.port || 5432),
+    user: decodeURIComponent(url.username),
+    password: decodeURIComponent(url.password),
+    database: decodeURIComponent(url.pathname.slice(1)),
+    ssl: { rejectUnauthorized: true },
+    enableChannelBinding: true,
+    connectionTimeoutMillis: 15_000,
   }
 }

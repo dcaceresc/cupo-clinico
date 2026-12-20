@@ -36,7 +36,10 @@ test('R1/R2: close elapsed appointments exactly once without releasing slots or 
   assert.equal(state.events.length, 0)
   assert.ok(advanceClock(state, 60_000))
   assert.ok(advanceClock(state, 90_000))
-  assert.deepEqual(state.agenda.map(row => row.estado), ['cancelada', 'no_asistio', 'llego', 'agendada'])
+  assert.deepEqual(
+    state.agenda.map(row => row.estado),
+    ['cancelada', 'no_asistio', 'llego', 'agendada'],
+  )
   assert.equal(state.events.length, 2)
   assert.equal(state.events.find(item => item.appointment === 'confirmed')?.at, '2026-12-16 14:30')
   assert.deepEqual(state.recoveries, {})
@@ -86,7 +89,9 @@ test('R1/R2: schedule closures outside the visible day and preserve manual no-sh
 test('R1/R2: move all three afternoon appointments to history at 16:00 on December 16', () => {
   const state = initialState(data)
   assert.ok(configureClock(state, '2026-12-16 16:00', 0))
-  const view = agendaReader(data)(state)(parseQuery(new URLSearchParams('group=history&desde=2026-12-16&hasta=2026-12-16'))!)
+  const view = agendaReader(data)(state)(
+    parseQuery(new URLSearchParams('group=history&desde=2026-12-16&hasta=2026-12-16'))!,
+  )
   assert.equal(view.pagination.counts.scheduled, 0)
   assert.equal(view.pagination.counts.confirmed, 0)
   for (const [id, status, at] of [
@@ -112,8 +117,15 @@ test('R1/R2: open manual registration at 09:31 and close outstanding appointment
   assert.ok(advanceClock(state, 1_800_000))
   assert.equal(status('CIT-0061'), 'cancelada')
   assert.equal(status('CIT-0062'), 'no_asistio')
-  for (const [id, time] of [['CIT-0060', '09:31'], ['CIT-0061', '10:00'], ['CIT-0062', '10:00']]) {
-    assert.deepEqual(state.events.filter(item => item.appointment === id).map(item => item.at), ['2026-12-17 ' + time])
+  for (const [id, time] of [
+    ['CIT-0060', '09:31'],
+    ['CIT-0061', '10:00'],
+    ['CIT-0062', '10:00'],
+  ]) {
+    assert.deepEqual(
+      state.events.filter(item => item.appointment === id).map(item => item.at),
+      ['2026-12-17 ' + time],
+    )
     assert.equal(state.recoveries[id], undefined)
   }
 })

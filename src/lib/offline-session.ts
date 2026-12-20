@@ -2,7 +2,13 @@ import type { AgendaAction, AgendaMutation, AgendaState, DemoData } from './agen
 import { initialState, processAgenda, processMutation } from './agenda.ts'
 
 // Compartir una sola agenda entre las pestañas que abren el mismo archivo.
-export function offlineSession(data: DemoData, key: string, storage: Pick<Storage, 'getItem' | 'setItem'> | null, locks?: LockManager, now = Date.now) {
+export function offlineSession(
+  data: DemoData,
+  key: string,
+  storage: Pick<Storage, 'getItem' | 'setItem'> | null,
+  locks?: LockManager,
+  now = Date.now,
+) {
   let previous = storage?.getItem(key) ?? null
   let version = 0
   let generation = 0
@@ -14,10 +20,17 @@ export function offlineSession(data: DemoData, key: string, storage: Pick<Storag
     if (!raw) return initialState(data)
     try {
       const saved = JSON.parse(raw)
-      if (Array.isArray(saved?.agenda) && Array.isArray(saved.waiting) && Array.isArray(saved.events)
-        && saved.recoveries && typeof saved.recoveries === 'object') {
+      if (
+        Array.isArray(saved?.agenda) &&
+        Array.isArray(saved.waiting) &&
+        Array.isArray(saved.events) &&
+        saved.recoveries &&
+        typeof saved.recoveries === 'object'
+      ) {
         const { localVersion, localGeneration, ...state } = saved
-        version = Number.isSafeInteger(localVersion) ? localVersion : Number(Boolean(state.clock || state.events.length))
+        version = Number.isSafeInteger(localVersion)
+          ? localVersion
+          : Number(Boolean(state.clock || state.events.length))
         generation = Number.isSafeInteger(localGeneration) ? localGeneration : 0
         return state
       }
@@ -40,8 +53,8 @@ export function offlineSession(data: DemoData, key: string, storage: Pick<Storag
 
       const target = fresh ? initialState(data) : structuredClone(current)
       const instant = now()
-      const { accepted, changed } = input?.action === 'reply'
-        ? processMutation(target, input, instant) : processAgenda(target, input, instant)
+      const { accepted, changed } =
+        input?.action === 'reply' ? processMutation(target, input, instant) : processAgenda(target, input, instant)
       if (changed || (fresh && accepted)) {
         const localVersion = version + 1
         const localGeneration = generation + Number(fresh && accepted)

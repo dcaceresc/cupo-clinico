@@ -18,14 +18,17 @@ interface Operation {
   input?: AgendaRequest
 }
 
-type Write = { legacy: AgendaRequest } | { mutation: AgendaMutation, create?: string }
-type Failure = 'missingAppointment' | 'missingOffer' | 'missingSlot' | 'missingSession' | 'conflict' | 'rejected' | 'unconfigured'
+type Write = { legacy: AgendaRequest } | { mutation: AgendaMutation; create?: string }
+type Failure =
+  'missingAppointment' | 'missingOffer' | 'missingSlot' | 'missingSession' | 'conflict' | 'rejected' | 'unconfigured'
 
 export function createAgendaService({ repository, data, now, newId }: Dependencies) {
   const snapshot = agendaReader(data)
   const template = initialState(data)
   const initial = snapshot(template)
-  let cached: { workspace: string, revision: string, version: number, state: AgendaState, read: ReturnType<typeof snapshot> } | undefined
+  let cached:
+    | { workspace: string; revision: string; version: number; state: AgendaState; read: ReturnType<typeof snapshot> }
+    | undefined
 
   type Resolution = {
     workspace?: string
@@ -41,7 +44,7 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     if (!input && !workspace) return { state: template, read: () => initial, version: 0, serverNow: now() }
     if (!repository) return 'unconfigured'
     // La inserción condicional protege la carrera. La lectura también cubre el almacén anterior.
-    if (create && await repository.read(create)) return 'conflict'
+    if (create && (await repository.read(create))) return 'conflict'
 
     // Si otra petición guarda los vencimientos primero, releer sin repetir acciones del usuario.
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -55,18 +58,21 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
 
       const prior = saved?.load()
       const record = prior
-        ? input || prior.state.clock ? structuredClone(prior) : prior
+        ? input || prior.state.clock
+          ? structuredClone(prior)
+          : prior
         : { state: initialState(data), version: 0 }
       if (input && input.version !== record.version) return 'conflict'
-      const outcome: { accepted: boolean, changed: boolean, error?: Failure } = write && 'mutation' in write
-        ? processMutation(record.state, write.mutation, instant)
-        : processAgenda(record.state, write?.legacy, instant)
+      const outcome: { accepted: boolean; changed: boolean; error?: Failure } =
+        write && 'mutation' in write
+          ? processMutation(record.state, write.mutation, instant)
+          : processAgenda(record.state, write?.legacy, instant)
       const { changed, accepted } = outcome
       const key = workspace ?? create ?? newId()
       // Los vencimientos se conservan aunque la operación solicitada ya no sea válida.
       if (changed) {
         record.version++
-        if (!await repository.save(key, saved?.revision ?? null, record, prior?.state)) {
+        if (!(await repository.save(key, saved?.revision ?? null, record, prior?.state))) {
           if (input) return 'conflict'
           continue
         }
@@ -76,7 +82,13 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
       const read = () => {
         const view = snapshot(record.state)
         if (!input && saved && !record.state.clock && !changed) {
-          cached = { workspace: key, revision: saved.revision, version: record.version, state: record.state, read: view }
+          cached = {
+            workspace: key,
+            revision: saved.revision,
+            version: record.version,
+            state: record.state,
+            read: view,
+          }
         }
         return view
       }
@@ -104,8 +116,14 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     const recovery = state.recoveries[id]
     const last = recovery?.offers.at(-1)
     const offer = last?.reply === 'pending' ? { id: id + ':' + last.paciente_id, paciente_id: last.paciente_id } : null
-    return { ...metadata, cita_id: id, estado: row.estado, recovery: recovery?.status ?? null,
-      offer, replacement: recovery?.status === 'assigned' ? id + '-R' : null }
+    return {
+      ...metadata,
+      cita_id: id,
+      estado: row.estado,
+      recovery: recovery?.status ?? null,
+      offer,
+      replacement: recovery?.status === 'assigned' ? id + '-R' : null,
+    }
   }
 
   async function session(workspace: string | null) {
@@ -114,7 +132,13 @@ export function createAgendaService({ repository, data, now, newId }: Dependenci
     return { workspace, version: result.version, serverNow: result.serverNow }
   }
 
-  return { execute, mutate, session, current: (workspace: string | null) => resolve(workspace), configured: repository !== null }
+  return {
+    execute,
+    mutate,
+    session,
+    current: (workspace: string | null) => resolve(workspace),
+    configured: repository !== null,
+  }
 }
 
 export type AgendaService = ReturnType<typeof createAgendaService>

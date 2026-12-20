@@ -10,7 +10,12 @@ const client = createAgendaClient()
 const workspace = 'ded2d447-e334-4b83-8744-85a2c2984ea3'
 function clock(at = reference, version = 1) {
   return Response.json({
-    data: { clock: { at, day: at.slice(0, 10), startedAt: 1000 }, simulatedAt: at + ':00', nextCloseAt: null, pendingCount: 0 },
+    data: {
+      clock: { at, day: at.slice(0, 10), startedAt: 1000 },
+      simulatedAt: at + ':00',
+      nextCloseAt: null,
+      pendingCount: 0,
+    },
     meta: { version, serverNow: 1000 },
   })
 }
@@ -66,7 +71,9 @@ test('Simulation: restore the server day on reload and keep a manually selected 
   const paths: string[] = []
   t.mock.method(globalThis, 'fetch', async (url: string) => {
     paths.push(url.split('?')[0])
-    return url.includes('/clock') ? clock('2026-12-17 09:59') : Response.json({ data: { workspace, version: 1, serverNow: 1000 } })
+    return url.includes('/clock')
+      ? clock('2026-12-17 09:59')
+      : Response.json({ data: { workspace, version: 1, serverNow: 1000 } })
   })
   t.after(controller.start(client, workspace))
   await setImmediate()
@@ -176,11 +183,13 @@ test('R1: invalidate cached appointments and open details on an external change,
   const controller = createDashboard()
   let version = 1
   t.mock.method(globalThis, 'fetch', async (url: string) =>
-    url.includes('/clock') ? clock('2026-12-17 09:30', version) : Response.json({ data: { workspace, version } }))
+    url.includes('/clock') ? clock('2026-12-17 09:30', version) : Response.json({ data: { workspace, version } }),
+  )
   t.after(controller.start(client, workspace))
   await setImmediate()
-  const keys = (['appointments', 'appointment', 'events', 'slots', 'offers', 'metrics', 'reminders', 'waiting', 'boxes'] as const)
-    .map(name => controller.options(name, {}).queryKey)
+  const keys = (
+    ['appointments', 'appointment', 'events', 'slots', 'offers', 'metrics', 'reminders', 'waiting', 'boxes'] as const
+  ).map(name => controller.options(name, {}).queryKey)
   for (const key of keys) controller.cache.setQueryData([...key], { data: [] })
   await controller.refresh()
   for (const key of keys) assert.equal(controller.cache.getQueryState(key)?.isInvalidated, false)

@@ -4,7 +4,13 @@ import type { AgendaState, Status, WaitingEntry } from '../../src/lib/agenda-typ
 import type { Database, Transaction } from '../db/connection.ts'
 import { appointmentRow, templateId, waitingRow } from '../db/rows.ts'
 import {
-  appointmentEvents, appointments, offers, recoveries, sessions, simulationClocks, waitingList,
+  appointmentEvents,
+  appointments,
+  offers,
+  recoveries,
+  sessions,
+  simulationClocks,
+  waitingList,
 } from '../db/schema.ts'
 import type { AgendaRepository } from './agenda-repository.ts'
 import { readSession } from './postgres-read.ts'
@@ -26,7 +32,9 @@ async function saveSchedule(tx: Transaction, key: string, state: AgendaState, pr
   }
   // Liberar el horario antes de insertar la cita de reemplazo.
   for (const [status, ids] of updates) {
-    await tx.update(appointments).set({ status })
+    await tx
+      .update(appointments)
+      .set({ status })
       .where(and(eq(appointments.sessionId, key), inArray(appointments.id, ids)))
   }
   if (added.length) await tx.insert(appointments).values(added)
@@ -35,10 +43,16 @@ async function saveSchedule(tx: Transaction, key: string, state: AgendaState, pr
   const entries = state.waiting.filter(row => !waiting.delete(queueKey(row)))
   if (entries.length) await tx.insert(waitingList).values(entries.map(row => waitingRow(key, row)))
   for (const row of waiting.values()) {
-    await tx.delete(waitingList).where(and(
-      eq(waitingList.sessionId, key), eq(waitingList.centerId, row.centro_id),
-      eq(waitingList.specialtyCode, row.especialidad_codigo), eq(waitingList.patientId, row.paciente_id),
-    ))
+    await tx
+      .delete(waitingList)
+      .where(
+        and(
+          eq(waitingList.sessionId, key),
+          eq(waitingList.centerId, row.centro_id),
+          eq(waitingList.specialtyCode, row.especialidad_codigo),
+          eq(waitingList.patientId, row.paciente_id),
+        ),
+      )
   }
 }
 
@@ -49,32 +63,60 @@ async function saveHistory(tx: Transaction, sessionId: string, state: AgendaStat
     if (!prior) {
       await tx.insert(recoveries).values({ sessionId, appointmentId, at, withSeconds: at.length === 19, status })
     } else if (prior.status !== status) {
-      await tx.update(recoveries).set({ status }).where(and(
-        eq(recoveries.sessionId, sessionId), eq(recoveries.appointmentId, appointmentId),
-      ))
+      await tx
+        .update(recoveries)
+        .set({ status })
+        .where(and(eq(recoveries.sessionId, sessionId), eq(recoveries.appointmentId, appointmentId)))
     }
     // Solo puede cambiar la última oferta pendiente. Se conserva su identificador original.
     const count = prior?.offers.length ?? 0
     const answered = recovery.offers[count - 1]
     if (prior?.offers.at(-1)?.reply === 'pending' && answered.reply !== 'pending') {
-      await tx.update(offers).set({
-        reply: answered.reply, respondedAt: answered.respondedAt, answeredBy: answered.answeredBy,
-        responseWithSeconds: answered.respondedAt?.length === 19,
-      }).where(and(eq(offers.sessionId, sessionId), eq(offers.appointmentId, appointmentId), eq(offers.reply, 'pending')))
+      await tx
+        .update(offers)
+        .set({
+          reply: answered.reply,
+          respondedAt: answered.respondedAt,
+          answeredBy: answered.answeredBy,
+          responseWithSeconds: answered.respondedAt?.length === 19,
+        })
+        .where(
+          and(eq(offers.sessionId, sessionId), eq(offers.appointmentId, appointmentId), eq(offers.reply, 'pending')),
+        )
     }
     const added = recovery.offers.slice(count)
-    if (added.length) await tx.insert(offers).values(added.map(offer => ({
-      sessionId, appointmentId, patientId: offer.paciente_id, priority: offer.priority, entered: offer.entered,
-      at: offer.at, withSeconds: offer.at.length === 19, actor: offer.actor, reply: offer.reply,
-      respondedAt: offer.respondedAt, responseWithSeconds: offer.respondedAt?.length === 19, answeredBy: offer.answeredBy,
-    })))
+    if (added.length)
+      await tx.insert(offers).values(
+        added.map(offer => ({
+          sessionId,
+          appointmentId,
+          patientId: offer.paciente_id,
+          priority: offer.priority,
+          entered: offer.entered,
+          at: offer.at,
+          withSeconds: offer.at.length === 19,
+          actor: offer.actor,
+          reply: offer.reply,
+          respondedAt: offer.respondedAt,
+          responseWithSeconds: offer.respondedAt?.length === 19,
+          answeredBy: offer.answeredBy,
+        })),
+      )
   }
 
   const added = state.events.slice(0, state.events.length - (previous?.events.length ?? 0)).reverse()
-  if (added.length) await tx.insert(appointmentEvents).values(added.map(event => ({
-    sessionId, appointmentId: event.appointment, at: event.at, withSeconds: event.at.length === 19,
-    actor: event.actor, label: event.label, detail: event.detail,
-  })))
+  if (added.length)
+    await tx.insert(appointmentEvents).values(
+      added.map(event => ({
+        sessionId,
+        appointmentId: event.appointment,
+        at: event.at,
+        withSeconds: event.at.length === 19,
+        actor: event.actor,
+        label: event.label,
+        detail: event.detail,
+      })),
+    )
 }
 
 export function postgresAgendas(db: Database): AgendaRepository {
@@ -90,15 +132,21 @@ export function postgresAgendas(db: Database): AgendaRepository {
         return await db.transaction(async tx => {
           const { state, version } = record
           // La versión se reserva antes de modificar cualquier tabla de la sesión.
-          const changed = revision === null
-            ? await tx.insert(sessions).values({ id: key, version }).onConflictDoNothing().returning()
-            : await tx.update(sessions).set({ version, updatedAt: sql`now()` })
-              .where(and(eq(sessions.id, key), eq(sessions.version, Number(revision)))).returning()
+          const changed =
+            revision === null
+              ? await tx.insert(sessions).values({ id: key, version }).onConflictDoNothing().returning()
+              : await tx
+                  .update(sessions)
+                  .set({ version, updatedAt: sql`now()` })
+                  .where(and(eq(sessions.id, key), eq(sessions.version, Number(revision))))
+                  .returning()
           if (!changed.length) return false
 
           if (state.clock) {
             const clock = { ...state.clock, day: state.clock.day ?? state.clock.at.slice(0, 10) }
-            await tx.insert(simulationClocks).values({ sessionId: key, ...clock })
+            await tx
+              .insert(simulationClocks)
+              .values({ sessionId: key, ...clock })
               .onConflictDoUpdate({ target: simulationClocks.sessionId, set: clock })
           }
           await saveSchedule(tx, key, state, previous)
@@ -106,8 +154,13 @@ export function postgresAgendas(db: Database): AgendaRepository {
           return true
         })
       } catch (error) {
-        if (error instanceof Error && error.cause instanceof DatabaseError
-          && error.cause.code === '23P01' && error.cause.constraint === 'appointments_room_overlap') return false
+        if (
+          error instanceof Error &&
+          error.cause instanceof DatabaseError &&
+          error.cause.code === '23P01' &&
+          error.cause.constraint === 'appointments_room_overlap'
+        )
+          return false
         throw error
       }
     },

@@ -6,7 +6,12 @@ import { postgresAgendas } from './repositories/postgres-agendas.ts'
 import { readTemplate } from './repositories/postgres-read.ts'
 import { createAgendaService } from './services/agenda-service.ts'
 
-export async function postgresService(db: Database, previous: AgendaRepository | null = null, now = Date.now, rollback = false) {
+export async function postgresService(
+  db: Database,
+  previous: AgendaRepository | null = null,
+  now = Date.now,
+  rollback = false,
+) {
   const data = await readTemplate(db)
   const primary = postgresAgendas(db)
   if (rollback && !previous) throw new Error('Missing rollback storage.')

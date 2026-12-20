@@ -1,15 +1,21 @@
 import { connect } from './connection.ts'
 import { z } from 'zod'
 
-const port = z.string().regex(/^[1-9]\d{0,4}$/).transform(Number).pipe(z.int().max(65535))
-const settings = z.object({
-  CUPO_DB_PASSWORD: z.string().trim().min(1),
-  CUPO_DB_PORT: port.prefault('55432'),
-  CUPO_TEST_DB_PORT: port.prefault('55433'),
-}).refine(env => env.CUPO_DB_PORT !== env.CUPO_TEST_DB_PORT, {
-  path: ['CUPO_TEST_DB_PORT'],
-  message: 'Development and test ports must differ.',
-})
+const port = z
+  .string()
+  .regex(/^[1-9]\d{0,4}$/)
+  .transform(Number)
+  .pipe(z.int().max(65535))
+const settings = z
+  .object({
+    CUPO_DB_PASSWORD: z.string().trim().min(1),
+    CUPO_DB_PORT: port.prefault('55432'),
+    CUPO_TEST_DB_PORT: port.prefault('55433'),
+  })
+  .refine(env => env.CUPO_DB_PORT !== env.CUPO_TEST_DB_PORT, {
+    path: ['CUPO_TEST_DB_PORT'],
+    message: 'Development and test ports must differ.',
+  })
 
 type Target = 'development' | 'test'
 

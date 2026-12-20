@@ -36,8 +36,10 @@ export function resourceReader({ database, legacy, service, now }: Dependencies)
     const record = await legacy.current(workspace)
     if (typeof record === 'string') return record
     const meta = { version: record.version, serverNow: record.serverNow }
-    const value = query.resource === 'session' ? { workspace, ...meta }
-      : memoryResource(data, record.state, query, record.serverNow)
+    const value =
+      query.resource === 'session'
+        ? { workspace, ...meta }
+        : memoryResource(data, record.state, query, record.serverNow)
     return { data: value, meta }
   }
 }

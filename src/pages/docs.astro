@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises'
 import type openapi from '../../public/openapi.json'
 
 const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'utf8'))
-
 ---
+
 <!doctype html>
 <html lang="es">
   <head>
@@ -13,11 +13,27 @@ const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'u
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>API de Cupo Clínico</title>
     <style>
-      .docs-header { display: flex; gap: 1rem; flex-wrap: wrap; padding: 0.8rem 1.2rem; background: #221c39; font: 600 0.875rem system-ui; }
-      .docs-header a { color: #fff; }
-      body { margin: 0; }
-      #api-summary { padding: 1rem; font: 1rem system-ui; }
-      #api-summary pre { overflow: auto; }
+      .docs-header {
+        display: flex;
+        gap: 1rem;
+        flex-wrap: wrap;
+        padding: 0.8rem 1.2rem;
+        background: #221c39;
+        font: 600 0.875rem system-ui;
+      }
+      .docs-header a {
+        color: #fff;
+      }
+      body {
+        margin: 0;
+      }
+      #api-summary {
+        padding: 1rem;
+        font: 1rem system-ui;
+      }
+      #api-summary pre {
+        overflow: auto;
+      }
     </style>
   </head>
   <body>
@@ -27,11 +43,13 @@ const spec: typeof openapi = JSON.parse(await readFile('public/openapi.json', 'u
     </nav>
     <section id="api-summary">
       <h1>{spec.info.title}</h1>
-      <p><a href="/api/agenda">GET /api/agenda</a> · {spec.paths['/api/agenda'].get.summary}</p>
+      <p>
+        <a href="/api/agenda">GET /api/agenda</a> · {spec.paths['/api/agenda'].get.summary}
+      </p>
       <details>
         <summary>POST /api/agenda · {spec.paths['/api/agenda'].post.summary}</summary>
         <p>{spec.paths['/api/agenda'].post.description}</p>
-        {Object.values(spec.paths['/api/agenda'].post.requestBody.content['application/json'].examples).map((example) => (
+        {Object.values(spec.paths['/api/agenda'].post.requestBody.content['application/json'].examples).map(example => (
           <article>
             <h2>{example.summary}</h2>
             <pre>{JSON.stringify(example.value, null, 2)}</pre>

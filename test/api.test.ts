@@ -12,8 +12,8 @@ test('R5: persist offers and reject deletion and stale concurrent changes', asyn
   const directory = await mkdtemp(join(tmpdir(), 'cupo-api-'))
   try {
     const api = agendaAPI(fileStore(directory))
-    const request = (method: string, workspace?: string | null, payload?: AgendaRequest) => new Request(
-      'http://localhost/api/agenda' + (workspace ? '?workspace=' + workspace : ''), {
+    const request = (method: string, workspace?: string | null, payload?: AgendaRequest) =>
+      new Request('http://localhost/api/agenda' + (workspace ? '?workspace=' + workspace : ''), {
         method,
         headers: { 'Content-Type': 'application/json' },
         body: payload ? JSON.stringify(payload) : undefined,
@@ -32,7 +32,7 @@ test('R5: persist offers and reject deletion and stale concurrent changes', asyn
     const { workspace, version }: AgendaResponse = await opened.json()
     const input: AgendaRequest = { ...base, action: 'respond', reply: 'unanswered', at: '2026-12-17 09:00', version }
     const results = await Promise.all([api(request('POST', workspace, input)), api(request('POST', workspace, input))])
-    assert.deepEqual(results.map((response) => response.status).sort(), [200, 409])
+    assert.deepEqual(results.map(response => response.status).sort(), [200, 409])
     assert.equal((await api(request('DELETE', workspace))).status, 405)
     const resumed = await agendaAPI(fileStore(directory))(request('GET', workspace))
     const { state }: AgendaResponse = await resumed.json()
@@ -59,7 +59,9 @@ test('Filter appointments before pagination and preserve the global report', asy
   const rows = [...first.state.agenda, ...second.state.agenda]
   assert.equal(new Set(rows.map(row => row.cita_id)).size, 38)
   assert.equal(rows.at(-1)?.fecha_hora.slice(0, 10), '2026-12-18')
-  const match: AgendaResponse = await (await get(range + '&group=confirmed&patient=pac%20200&specialty=Cardiología')).json()
+  const match: AgendaResponse = await (
+    await get(range + '&group=confirmed&patient=pac%20200&specialty=Cardiología')
+  ).json()
   assert.ok(match.state.agenda.some(row => row.cita_id === 'CIT-0068'))
   assert.deepEqual(first.report, match.report)
   const empty: AgendaResponse = await (await get('desde=2027-01-01&hasta=2027-01-30')).json()
@@ -78,7 +80,14 @@ test('Include all dates in history by default and support custom ranges', async 
 })
 
 test('Reject invalid dates, reversed ranges and invalid pagination', async () => {
-  for (const query of ['desde=2026-02-30', 'desde=2026-12-16&hasta=2026-12-15', 'page=0', 'limit=101', 'limit=1.5', 'group=x'])
+  for (const query of [
+    'desde=2026-02-30',
+    'desde=2026-12-16&hasta=2026-12-15',
+    'page=0',
+    'limit=101',
+    'limit=1.5',
+    'group=x',
+  ])
     assert.equal((await get(query)).status, 400, query)
 })
 
@@ -107,12 +116,14 @@ test('R1: reject early attendance without consuming the session version', async 
   const directory = await mkdtemp(join(tmpdir(), 'cupo-api-'))
   try {
     const api = agendaAPI(fileStore(directory))
-    const post = (status: NextStatus, at: string, version: number, workspace?: string) => api(new Request(
-      'http://localhost/api/agenda' + (workspace ? '?workspace=' + workspace : ''), {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'transition', id: 'CIT-0086', status, at, version }),
-      }))
+    const post = (status: NextStatus, at: string, version: number, workspace?: string) =>
+      api(
+        new Request('http://localhost/api/agenda' + (workspace ? '?workspace=' + workspace : ''), {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'transition', id: 'CIT-0086', status, at, version }),
+        }),
+      )
     const arrival = await post('llego', '2026-12-17 09:30', 0)
     assert.equal(arrival.status, 200)
     const { version, workspace }: AgendaResponse = await arrival.json()
@@ -132,11 +143,14 @@ test('R1/R2: persist the clock and reject rewinds without changing the session',
   try {
     const store = fileStore(directory)
     const url = 'http://localhost/api/agenda'
-    const post = (workspace: string | null | undefined, body: AgendaRequest) => agendaAPI(store)(new Request(workspace ? url + '?workspace=' + workspace : url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }))
+    const post = (workspace: string | null | undefined, body: AgendaRequest) =>
+      agendaAPI(store)(
+        new Request(workspace ? url + '?workspace=' + workspace : url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body),
+        }),
+      )
     const response = await post(null, { action: 'clock', at: '2026-12-17 08:55', version: 0 })
     assert.equal(response.status, 200)
     const { workspace, state, version }: AgendaResponse = await response.json()
@@ -174,15 +188,24 @@ test('R1: serve the typed agenda through the legacy HTTP handler', async () => {
 test('API: keep validation errors and storage failures independent of the transport adapter', async () => {
   const url = 'http://localhost/api/agenda'
   const broken = agendaAPI({
-    async read() { throw new Error('Read failed') },
-    async compareAndSet() { throw new Error('Write failed') },
+    async read() {
+      throw new Error('Read failed')
+    },
+    async compareAndSet() {
+      throw new Error('Write failed')
+    },
   })
   const cases = [
     ['{}', 'text/plain', 415, 'Usa application/json.'],
     [' '.repeat(2049), 'application/json', 413, 'Solicitud demasiado grande.'],
     ['{', 'application/json', 400, 'JSON inválido.'],
     ['{"action":"unknown","version":0}', 'application/json', 400, 'Acción inválida.'],
-    ['{"action":"clock","at":"2026-12-17 09:00","version":0}', 'application/json', 503, 'No se pudo acceder al almacenamiento de la agenda.'],
+    [
+      '{"action":"clock","at":"2026-12-17 09:00","version":0}',
+      'application/json',
+      503,
+      'No se pudo acceder al almacenamiento de la agenda.',
+    ],
   ] as const
   for (const [body, type, status, message] of cases) {
     const response = await broken(new Request(url, { method: 'POST', headers: { 'Content-Type': type }, body }))

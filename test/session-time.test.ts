@@ -27,11 +27,18 @@ function session() {
     const url = new URL('http://localhost/api/agenda')
     if (workspace) url.searchParams.set('workspace', workspace)
     if (!input) url.searchParams.set('appointment', appointment)
-    const response = await api(new Request(url, input ? {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ version, ...input }),
-    } : {}))
+    const response = await api(
+      new Request(
+        url,
+        input
+          ? {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ version, ...input }),
+            }
+          : {},
+      ),
+    )
     assert.equal(response.status, status)
     const payload: AgendaResponse = await response.json()
     if (response.ok) {
@@ -41,7 +48,12 @@ function session() {
     }
     return payload
   }
-  return { request, advance: (ms: number) => { now += ms } }
+  return {
+    request,
+    advance: (ms: number) => {
+      now += ms
+    },
+  }
 }
 
 const id = 'CIT-0068'
@@ -49,7 +61,12 @@ const start = (at: string): AgendaAction => ({ action: 'clock', at: '2026-12-17 
 
 test('R2: use server seconds for both cancellation actions and ignore supplied timestamps', async () => {
   for (const action of ['cancel', 'transition'] as const) {
-    for (const [elapsed, status] of [[0, 'open'], [999, 'open'], [1000, 'late'], [55_000, 'late']] as const) {
+    for (const [elapsed, status] of [
+      [0, 'open'],
+      [999, 'open'],
+      [1000, 'late'],
+      [55_000, 'late'],
+    ] as const) {
       const { request, advance } = session()
       await request(start('09:00'))
       advance(elapsed)
@@ -115,7 +132,10 @@ test('R1: concurrent reads after suspension close appointments once and refresh 
 
 test('R1: an offline tab cannot overwrite another arrival when closing appointments', async () => {
   const map = new Map<string, string>()
-  const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = {
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, value),
+  }
   const open = () => offlineSession(data, 'offline-test', storage, navigator.locks)
   const first = open()
   await first.run(start('09:29'))
@@ -137,7 +157,10 @@ test('R1: an offline tab cannot overwrite another arrival when closing appointme
 
 test('R1: restarting the offline demo restores the agenda and persists a running clock', async () => {
   const map = new Map<string, string>()
-  const storage: Pick<Storage, 'getItem' | 'setItem'> = { getItem: key => map.get(key) ?? null, setItem: (key, value) => map.set(key, value) }
+  const storage: Pick<Storage, 'getItem' | 'setItem'> = {
+    getItem: key => map.get(key) ?? null,
+    setItem: (key, value) => map.set(key, value),
+  }
   const open = () => offlineSession(data, 'reset-test', storage, navigator.locks)
   const session = open()
   await session.run(start('09:40'))
@@ -155,7 +178,10 @@ test('R1: restarting the offline demo restores the agenda and persists a running
 
 test('R1: offline tabs share revisions and distinguish a reset from an ordinary clock change', async () => {
   const map = new Map<string, string>()
-  const storage = { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => map.set(key, value) }
+  const storage = {
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => map.set(key, value),
+  }
   const open = () => offlineSession(data, 'sync-test', storage, navigator.locks, () => 1000)
   const first = open()
   const second = open()

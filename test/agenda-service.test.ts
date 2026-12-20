@@ -29,14 +29,25 @@ function fixture() {
   }
   const now = () => instant
   const { execute } = createAgendaService({ repository, data, now, newId: () => workspace })
-  return { repository, execute, now, advance: (ms: number) => { instant += ms } }
+  return {
+    repository,
+    execute,
+    now,
+    advance: (ms: number) => {
+      instant += ms
+    },
+  }
 }
 
 test('R1: persist automatic closure even when the arrival at the deadline is rejected', async () => {
   const { execute, advance } = fixture()
   await execute({ workspace: null, query, input: clock })
   advance(60_000)
-  const result = await execute({ workspace, query, input: { action: 'transition', id: appointment, status: 'llego', version: 1 } })
+  const result = await execute({
+    workspace,
+    query,
+    input: { action: 'transition', id: appointment, status: 'llego', version: 1 },
+  })
   assert.equal(result, 'rejected')
   const latest = await execute({ workspace, query, appointment })
   assert.ok(typeof latest !== 'string' && latest.appointment)
@@ -49,7 +60,10 @@ test('R1: retry competing reads but never replay a failed write', async () => {
   const { execute, advance, repository } = fixture()
   await execute({ workspace: null, query, input: clock })
   let attempts = 0
-  repository.save = async () => { attempts++; return false }
+  repository.save = async () => {
+    attempts++
+    return false
+  }
   const input = { action: 'transition', id: appointment, status: 'llego', version: 1 } as const
   assert.equal(await execute({ workspace, query, input }), 'conflict')
   assert.equal(attempts, 1)
@@ -63,7 +77,10 @@ test('R1: use identical time boundaries in the offline session and the service',
   const local = offlineSession(data, 'test', null, undefined, now)
   await local.run(clock)
   await execute({ workspace: null, query, input: clock })
-  for (const [elapsed, expected] of [[59_999, 'confirmada'], [1, 'no_asistio']] as const) {
+  for (const [elapsed, expected] of [
+    [59_999, 'confirmada'],
+    [1, 'no_asistio'],
+  ] as const) {
     advance(elapsed)
     const remote = await execute({ workspace, query, appointment })
     const { state } = await local.run()

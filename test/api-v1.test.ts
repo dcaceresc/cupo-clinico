@@ -27,7 +27,9 @@ test('R1: session metadata shares legacy clock closures without exposing the age
   let now = 0
   const records = new Map<string, string>()
   const repository = storedAgendas({
-    async read(id) { return records.get(id) ?? null },
+    async read(id) {
+      return records.get(id) ?? null
+    },
     async compareAndSet(id, previous, next) {
       if ((records.get(id) ?? null) !== previous) return false
       records.set(id, next)
@@ -40,10 +42,13 @@ test('R1: session metadata shares legacy clock closures without exposing the age
   const get = (workspace: string | null) => readResource(new Request(url), workspace, 'session', undefined, read)
   assert.deepEqual(await (await get(null)).json(), { data: { workspace: null, version: 0, serverNow: 0 } })
   assert.equal((await get(key)).status, 404)
-  const created = await legacy(new Request('http://localhost/api/agenda', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ action: 'clock', at: '2026-12-17 10:29', version: 0 }),
-  }))
+  const created = await legacy(
+    new Request('http://localhost/api/agenda', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'clock', at: '2026-12-17 10:29', version: 0 }),
+    }),
+  )
   assert.equal((await created.json()).workspace, key)
   now = 60_000
   const response = await get(key)
@@ -56,7 +61,9 @@ test('R1: session metadata shares legacy clock closures without exposing the age
 })
 
 test('R1: reject unsupported methods and filters before accessing storage and hide failures', async () => {
-  const unavailable = async (): Promise<never> => { throw new Error('private') }
+  const unavailable = async (): Promise<never> => {
+    throw new Error('private')
+  }
   for (const [request, status, code] of [
     [new Request(url, { method: 'POST' }), 405, 'method'],
     [new Request(url + '?page=1'), 400, 'invalidQuery'],
@@ -73,7 +80,15 @@ test('R1: reject unsupported methods and filters before accessing storage and hi
 })
 
 test('R1: reject duplicate, unsupported, malformed and oversized resource filters', () => {
-  for (const params of ['page=0', 'page=1&page=2', 'limit=101', 'priority=low', 'center=', 'group=history', 'patient=%00']) {
+  for (const params of [
+    'page=0',
+    'page=1&page=2',
+    'limit=101',
+    'priority=low',
+    'center=',
+    'group=history',
+    'patient=%00',
+  ]) {
     assert.equal(resourceQuery('waiting', new URLSearchParams(params)), null)
   }
   assert.equal(resourceQuery('appointment', new URLSearchParams(), '../a'), null)
@@ -83,7 +98,18 @@ test('R1: reject duplicate, unsupported, malformed and oversized resource filter
 })
 
 test('R1: legacy resources return bounded projections and never expose unrelated records', async () => {
-  for (const resource of ['appointments', 'waiting', 'reminders', 'events', 'specialties', 'centers', 'professionals', 'boxes', 'offers', 'slots'] as const) {
+  for (const resource of [
+    'appointments',
+    'waiting',
+    'reminders',
+    'events',
+    'specialties',
+    'centers',
+    'professionals',
+    'boxes',
+    'offers',
+    'slots',
+  ] as const) {
     const response = await readResource(new Request(url + '?limit=2'), null, resource, 'CIT-0068')
     assert.equal(response.status, 200)
     assert.equal(response.headers.get('cache-control'), 'no-store')
@@ -99,10 +125,13 @@ test('R1: legacy resources return bounded projections and never expose unrelated
 
 test('R1: document all v1 routes with resolvable OpenAPI references', async () => {
   const { default: spec } = await import('../public/openapi.json', { with: { type: 'json' } })
-  const routes = Object.entries(spec.paths).filter(([path, operations]) => path.startsWith('/api/v1/') && 'get' in operations)
+  const routes = Object.entries(spec.paths).filter(
+    ([path, operations]) => path.startsWith('/api/v1/') && 'get' in operations,
+  )
   assert.equal(routes.length, 15)
-  const writes = Object.entries(spec.paths).filter(([path, operations]) =>
-    path.startsWith('/api/v1/') && ('put' in operations || 'post' in operations))
+  const writes = Object.entries(spec.paths).filter(
+    ([path, operations]) => path.startsWith('/api/v1/') && ('put' in operations || 'post' in operations),
+  )
   assert.equal(writes.length, 9)
   for (const [, operations] of writes) {
     const write = 'put' in operations ? operations.put : 'post' in operations ? operations.post : null

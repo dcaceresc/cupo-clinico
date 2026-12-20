@@ -1,3 +1,4 @@
+import { waitingFixture } from '../../scripts/waiting-fixture.ts'
 import { writeResource } from '../../server/api/mutations.ts'
 import { resourceQuery } from '../../server/api/resources.ts'
 import { memoryResource } from '../../src/lib/memory-resources.ts'
@@ -14,7 +15,14 @@ import { connectLocal } from '../../server/db/local.ts'
 import { appointmentRow, templateId } from '../../server/db/rows.ts'
 import { seedDemo } from '../../server/db/seed.ts'
 import {
-  appointments, attendanceHistory, centers, patients, recoveries, sessions, specialties, waitingList,
+  appointments,
+  attendanceHistory,
+  centers,
+  patients,
+  recoveries,
+  sessions,
+  specialties,
+  waitingList,
 } from '../../server/db/schema.ts'
 import data from '../../src/data/demo.json' with { type: 'json' }
 
@@ -40,76 +48,109 @@ after(close)
 test('R1: repeat migrations and seed without changing the demo appointments', async () => {
   await migrateDatabase(db)
   assert.equal(await seedDemo(db), false)
-  const rows = await db.select({
-    cita_id: appointments.id,
-    fecha_hora: sql<string>`to_char(${appointments.startsAt}, 'YYYY-MM-DD HH24:MI')`,
-    duracion_min: appointments.durationMinutes,
-    profesional_id: appointments.professionalId,
-    box: appointments.box,
-    especialidad: specialties.name,
-    especialidad_codigo: appointments.specialtyCode,
-    tipo_consulta_codigo: appointments.consultationType,
-    paciente_id: appointments.patientId,
-    tipo_identificador: patients.identifierType,
-    estado: appointments.status,
-    centro_id: appointments.centerId,
-  }).from(appointments)
+  const rows = await db
+    .select({
+      cita_id: appointments.id,
+      fecha_hora: sql<string>`to_char(${appointments.startsAt}, 'YYYY-MM-DD HH24:MI')`,
+      duracion_min: appointments.durationMinutes,
+      profesional_id: appointments.professionalId,
+      box: appointments.box,
+      especialidad: specialties.name,
+      especialidad_codigo: appointments.specialtyCode,
+      tipo_consulta_codigo: appointments.consultationType,
+      paciente_id: appointments.patientId,
+      tipo_identificador: patients.identifierType,
+      estado: appointments.status,
+      centro_id: appointments.centerId,
+    })
+    .from(appointments)
     .innerJoin(patients, eq(patients.id, appointments.patientId))
     .innerJoin(specialties, eq(specialties.code, appointments.specialtyCode))
     .where(eq(appointments.sessionId, templateId))
     .orderBy(appointments.id)
-  assert.deepEqual(rows, data.agenda.toSorted((a, b) => a.cita_id.localeCompare(b.cita_id)))
+  assert.deepEqual(
+    rows,
+    data.agenda.toSorted((a, b) => a.cita_id.localeCompare(b.cita_id)),
+  )
 })
 
 test('R3: preserve both centers and the full waiting list', async () => {
-  const sites = await db.select({
-    centro_id: centers.id, nombre: centers.name, codigo_deis: centers.deisCode,
-    region_codigo: centers.regionCode, comuna_codigo: centers.communeCode,
-  }).from(centers).orderBy(centers.id)
+  const sites = await db
+    .select({
+      centro_id: centers.id,
+      nombre: centers.name,
+      codigo_deis: centers.deisCode,
+      region_codigo: centers.regionCode,
+      comuna_codigo: centers.communeCode,
+    })
+    .from(centers)
+    .orderBy(centers.id)
   assert.deepEqual(sites, data.centros)
-  const list = await db.select({
-    paciente_id: waitingList.patientId,
-    tipo_identificador: patients.identifierType,
-    centro_id: waitingList.centerId,
-    especialidad: specialties.name,
-    especialidad_codigo: waitingList.specialtyCode,
-    prioridad: waitingList.priority,
-    fecha_ingreso: waitingList.entered,
-  }).from(waitingList)
+  const list = await db
+    .select({
+      paciente_id: waitingList.patientId,
+      tipo_identificador: patients.identifierType,
+      centro_id: waitingList.centerId,
+      especialidad: specialties.name,
+      especialidad_codigo: waitingList.specialtyCode,
+      prioridad: waitingList.priority,
+      fecha_ingreso: waitingList.entered,
+    })
+    .from(waitingList)
     .innerJoin(patients, eq(patients.id, waitingList.patientId))
     .innerJoin(specialties, eq(specialties.code, waitingList.specialtyCode))
     .where(eq(waitingList.sessionId, templateId))
     .orderBy(waitingList.patientId)
-  assert.deepEqual(list, data.lista_espera.toSorted((a, b) => a.paciente_id.localeCompare(b.paciente_id)))
+  assert.deepEqual(
+    list,
+    data.lista_espera.toSorted((a, b) => a.paciente_id.localeCompare(b.paciente_id)),
+  )
 })
 
 test('R7: keep repeated historical visits and every attendance outcome', async () => {
-  const history = await db.select({
-    paciente_id: attendanceHistory.patientId,
-    fecha: attendanceHistory.day,
-    estado_final: attendanceHistory.status,
-  }).from(attendanceHistory).orderBy(attendanceHistory.sourceRow)
+  const history = await db
+    .select({
+      paciente_id: attendanceHistory.patientId,
+      fecha: attendanceHistory.day,
+      estado_final: attendanceHistory.status,
+    })
+    .from(attendanceHistory)
+    .orderBy(attendanceHistory.sourceRow)
   assert.deepEqual(history, data.historial_asistencia)
 })
 
 test('R5: reject a recovery linked to an appointment in another session and roll back', async () => {
   const id = randomUUID()
-  await assert.rejects(db.transaction(async tx => {
-    await tx.insert(sessions).values({ id })
-    await tx.insert(recoveries).values({
-      sessionId: id, appointmentId: data.agenda[0].cita_id, status: 'open', at: '2026-12-16 08:00',
-    })
-  }), (error: unknown) => error instanceof Error && error.cause instanceof DatabaseError
-    && error.cause.code === '23503' && error.cause.constraint === 'recoveries_appointment_fk')
+  await assert.rejects(
+    db.transaction(async tx => {
+      await tx.insert(sessions).values({ id })
+      await tx.insert(recoveries).values({
+        sessionId: id,
+        appointmentId: data.agenda[0].cita_id,
+        status: 'open',
+        at: '2026-12-16 08:00',
+      })
+    }),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.cause instanceof DatabaseError &&
+      error.cause.code === '23503' &&
+      error.cause.constraint === 'recoveries_appointment_fk',
+  )
   assert.equal(await db.$count(sessions, eq(sessions.id, id)), 0)
 })
 
 function request(key?: string, input?: AgendaRequest) {
   const url = new URL('http://localhost/api/agenda?appointment=CIT-0068')
   if (key) url.searchParams.set('workspace', key)
-  return new Request(url, input && {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input),
-  })
+  return new Request(
+    url,
+    input && {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    },
+  )
 }
 
 async function body(response: Response): Promise<AgendaResponse> {
@@ -122,7 +163,9 @@ const cancel = { action: 'cancel', id, at: '2026-12-17 08:55', version: 0 } as c
 
 test('R6: adjacent appointments succeed, overlaps roll back the session version', async t => {
   const key = randomUUID()
-  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
   const repo = postgresAgendas(db)
   const state = initialState(data)
   const row = state.agenda[0]
@@ -142,7 +185,9 @@ test('R2/R5: concurrent responses commit one offer, one replacement and the orig
   const opened = await body(await api(request(undefined, cancel)))
   const key = opened.workspace
   assert.ok(key)
-  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
   const second = await body(await api(request(key, { action: 'respond', id, reply: 'rejected', version: 1 })))
   const accept = { action: 'respond', id, reply: 'accepted', version: second.version } as const
   const replies = await Promise.all([api(request(key, accept)), api(request(key, accept))])
@@ -150,7 +195,10 @@ test('R2/R5: concurrent responses commit one offer, one replacement and the orig
   const resumed = await postgresAPI(db)
   const saved = await body(await resumed(request(key)))
   assert.equal(saved.version, 3)
-  assert.deepEqual(saved.state.recoveries[id].offers.map(row => row.reply), ['rejected', 'accepted'])
+  assert.deepEqual(
+    saved.state.recoveries[id].offers.map(row => row.reply),
+    ['rejected', 'accepted'],
+  )
   assert.equal(saved.state.waiting.length, data.lista_espera.length - 1)
   assert.equal(saved.state.events.length, 5)
   assert.equal(saved.state.events[0].at, cancel.at)
@@ -165,7 +213,9 @@ test('R1: clock precision survives reload and concurrent closures stay isolated'
   const create = async () => {
     const key = (await body(await api(request(undefined, start)))).workspace
     assert.ok(key)
-    t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+    t.after(async () => {
+      await db.delete(sessions).where(eq(sessions.id, key))
+    })
     return key
   }
   const first = await create()
@@ -189,7 +239,9 @@ test('R1: clock precision survives reload and concurrent closures stay isolated'
 test('R5: cutover and rollback keep each session writing to its original store', async t => {
   const records = new Map<string, string>()
   const store = {
-    async read(key: string) { return records.get(key) ?? null },
+    async read(key: string) {
+      return records.get(key) ?? null
+    },
     async compareAndSet(key: string, prior: string | null, next: string) {
       if ((records.get(key) ?? null) !== prior) return false
       records.set(key, next)
@@ -202,7 +254,9 @@ test('R5: cutover and rollback keep each session writing to its original store',
   const current = await body(await active(request(undefined, cancel)))
   const key = current.workspace
   assert.ok(key)
-  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
   const input = { action: 'respond', id, reply: 'rejected', version: 1 } as const
   await body(await active(request(old.workspace, input)))
   assert.equal((await body(await legacy(request(old.workspace)))).version, 2)
@@ -230,11 +284,22 @@ function query(resource: Resource, filters = '', appointment = id) {
 test('R1/R7: SQL resources match the demo and isolate appointment projections', async () => {
   const state = initialState(data)
   for (const [resource, params] of [
-    ['appointments', 'limit=7'], ['appointments', 'group=history&page=999&patient=pac-0'],
+    ['appointments', 'limit=7'],
+    ['appointments', 'group=history&page=999&patient=pac-0'],
     ['appointments', 'group=confirmed&desde=2026-12-17&hasta=2026-12-17&center=CEN-01&box=B1'],
-    ['waiting', 'priority=Alta&center=CEN-01&limit=5'], ['appointment', ''], ['events', ''],
-    ['reminders', 'limit=100'], ['metrics', ''], ['clock', ''], ['specialties', ''], ['centers', ''],
-    ['professionals', ''], ['boxes', ''], ['slots', ''], ['offers', ''], ['candidates', ''],
+    ['waiting', 'priority=Alta&center=CEN-01&limit=5'],
+    ['appointment', ''],
+    ['events', ''],
+    ['reminders', 'limit=100'],
+    ['metrics', ''],
+    ['clock', ''],
+    ['specialties', ''],
+    ['centers', ''],
+    ['professionals', ''],
+    ['boxes', ''],
+    ['slots', ''],
+    ['offers', ''],
+    ['candidates', ''],
   ] as const) {
     const q = query(resource, params)
     const result = await postgresResource(db, null, q, 123)
@@ -248,12 +313,20 @@ test('R3/R5: project only open slots, eligible candidates, events and scoped off
   const opened = await body(await api(request(undefined, cancel)))
   const key = opened.workspace
   assert.ok(key)
-  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
   await body(await api(request(key, { ...cancel, id: 'CIT-0069', version: 1 })))
   const record = await postgresAgendas(db).read(key)
   assert.ok(record)
   const next = await postgresResource(db, key, query('candidates', 'limit=1'), 123)
-  assert.ok(next && next !== 'expired' && typeof next.data === 'object' && 'items' in next.data && Array.isArray(next.data.items))
+  assert.ok(
+    next &&
+      next !== 'expired' &&
+      typeof next.data === 'object' &&
+      'items' in next.data &&
+      Array.isArray(next.data.items),
+  )
   assert.equal(next.data.items[0].paciente_id, 'PAC-031')
   for (const resource of ['offers', 'slots', 'candidates', 'events', 'metrics', 'clock'] as const) {
     const q = query(resource, resource === 'offers' ? 'reply=pending&appointment=' + id : '')
@@ -276,7 +349,9 @@ test('R1: apply outstanding closures once before a paged read at the exact deadl
   const start = await body(await api(request(undefined, { action: 'clock', at: '2026-12-17 10:29', version: 0 })))
   const key = start.workspace
   assert.ok(key)
-  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, key)) })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
   const service = await postgresService(db, null, () => now)
   const read = resourceReader({ database: () => db, legacy: service, service: async () => service, now: () => now })
   now = 60_000
@@ -289,27 +364,15 @@ test('R1: apply outstanding closures once before a paged read at the exact deadl
 })
 
 test('CA1: paginate 5000 waiting entries by clinical priority, admission and patient without gaps', async t => {
-  const key = randomUUID()
-  const prefix = 'TEST-' + key + '-'
-  const { centro_id, especialidad_codigo } = data.lista_espera[0]
-  const rows = Array.from({ length: 5000 }, (_, index) => ({
-    patientId: prefix + String(index).padStart(4, '0'),
-    priority: (['Media', 'Baja', 'Alta'] as const)[index % 3],
-    entered: '2026-11-' + String(28 - index % 28).padStart(2, '0'),
-    centerId: centro_id, specialtyCode: especialidad_codigo, sessionId: key,
-  }))
-  await db.transaction(async tx => {
-    await tx.insert(sessions).values({ id: key })
-    await tx.insert(patients).values(rows.map(row => ({ id: row.patientId, identifierType: '7' })))
-    await tx.insert(waitingList).values(rows)
-  })
-  t.after(async () => {
-    await db.delete(sessions).where(eq(sessions.id, key))
-    await db.delete(patients).where(sql`${patients.id} like ${prefix + '%'}`)
-  })
+  const { key, rows, cleanup } = await waitingFixture(db)
+  t.after(cleanup)
   const order = ['Alta', 'Media', 'Baja']
-  const expected = rows.sort((a, b) => order.indexOf(a.priority) - order.indexOf(b.priority)
-    || a.entered.localeCompare(b.entered) || a.patientId.localeCompare(b.patientId))
+  const expected = rows.sort(
+    (a, b) =>
+      order.indexOf(a.priority) - order.indexOf(b.priority) ||
+      a.entered.localeCompare(b.entered) ||
+      a.patientId.localeCompare(b.patientId),
+  )
   const seen = []
   for (let page = 1; page <= 50; page++) {
     const result = await postgresResource(db, key, query('waiting', 'page=' + page + '&limit=100'), 0)
@@ -319,17 +382,24 @@ test('CA1: paginate 5000 waiting entries by clinical priority, admission and pat
     assert.equal(result.data.items.length, 100)
     for (const row of result.data.items) seen.push(row.paciente_id)
   }
-  assert.deepEqual(seen, expected.map(row => row.patientId))
+  assert.deepEqual(
+    seen,
+    expected.map(row => row.patientId),
+  )
 })
 
 test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across services', async t => {
   const workspace = randomUUID()
   const clients = await Promise.all([postgresService(db, null, () => 0), postgresService(db, null, () => 0)])
-  t.after(async () => { await db.delete(sessions).where(eq(sessions.id, workspace)) })
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, workspace))
+  })
 
   function write(client: number, action: 'reset' | 'cancel' | 'offer' | 'reply', payload: object, target = id) {
     const request = new Request('http://localhost/api/v1/', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
     })
     return writeResource(request, action === 'reset' ? null : workspace, action, target, async () => clients[client])
   }
@@ -347,7 +417,10 @@ test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across s
   const record = (await postgresAgendas(db).read(workspace))!.load()
   assert.equal(record.version, 3)
   assert.equal(record.state.recoveries[id].status, 'assigned')
-  assert.deepEqual(record.state.recoveries[id].offers.map(row => row.reply), ['accepted'])
+  assert.deepEqual(
+    record.state.recoveries[id].offers.map(row => row.reply),
+    ['accepted'],
+  )
   assert.equal(record.state.events.filter(row => row.appointment === id).length, 3)
   assert.equal(record.state.waiting.length, data.lista_espera.length - 1)
   assert.equal(record.state.agenda.filter(row => row.cita_id === id + '-R').length, 1)

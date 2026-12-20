@@ -1,0 +1,10 @@
+{
+  "plugins": ["prettier-plugin-astro"],
+  "singleQuote": true,
+  "arrowParens": "avoid",
+  "semi": false,
+  "tabWidth": 2,
+  "printWidth": 120,
+  "trailingComma": "all",
+  "overrides": [{ "files": "*.astro", "options": { "parser": "astro" } }]
+}

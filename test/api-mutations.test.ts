@@ -13,7 +13,9 @@ type Operation = Parameters<typeof writeResource>[2]
 function fixture(template = data) {
   const records = new Map<string, string>()
   const repository = storedAgendas({
-    async read(key) { return records.get(key) ?? null },
+    async read(key) {
+      return records.get(key) ?? null
+    },
     async compareAndSet(key, prior, next) {
       if ((records.get(key) ?? null) !== prior) return false
       records.set(key, next)
@@ -27,7 +29,8 @@ function fixture(template = data) {
     const reset = operation === 'reset'
     const request = new Request(base + (reset ? 'session/reset' : operation + '?workspace=' + workspace), {
       method: operation === 'clock' ? 'PUT' : 'POST',
-      headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     })
     return writeResource(request, reset ? null : workspace, operation, target, async () => service)
   }
@@ -40,8 +43,15 @@ function fixture(template = data) {
     assert.ok(!('state' in result.data))
     return result.data
   }
-  return { write, ok, workspace, advance: (ms: number) => { now += ms },
-    saved: async () => (await repository.read(workspace))!.load() }
+  return {
+    write,
+    ok,
+    workspace,
+    advance: (ms: number) => {
+      now += ms
+    },
+    saved: async () => (await repository.read(workspace))!.load(),
+  }
 }
 
 test('R1: create a session on the first transition without starting the simulation clock', async () => {
@@ -126,12 +136,17 @@ test('CA1/CA2/R5: pin replies to the offered patient and never repeat an offer o
   const assigned = await ok('reply', { version: 4, reply: 'accepted' }, third.offer.id)
   assert.equal(assigned.replacement, id + '-R')
   const { state } = await saved()
-  assert.deepEqual(state.recoveries[id].offers.map(row => row.reply), ['rejected', 'unanswered', 'accepted'])
+  assert.deepEqual(
+    state.recoveries[id].offers.map(row => row.reply),
+    ['rejected', 'unanswered', 'accepted'],
+  )
 })
 
 test('R1: reject malformed writes before accessing storage', async () => {
   const key = randomUUID()
-  const unavailable = async (): Promise<never> => { throw new Error('Unexpected database access') }
+  const unavailable = async (): Promise<never> => {
+    throw new Error('Unexpected database access')
+  }
   for (const [method, type, body, status] of [
     ['DELETE', 'application/json', '{}', 405],
     ['POST', 'text/plain', '{}', 415],
