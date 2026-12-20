@@ -1,9 +1,0 @@
----
-import Icon from './Icon.astro'
-interface Props { id: string }
-const { id } = Astro.props
----
-<label class="relative min-w-0 grow basis-64">
-  <Icon name="magnify" class="pointer-events-none absolute top-3 left-3 size-4 text-muted" />
-  <input id={id} class="control w-full pl-9" type="search" aria-label="Buscar por código de paciente" placeholder="Buscar paciente por código" autocomplete="off" />
-</label>

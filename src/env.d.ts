@@ -3,3 +3,6 @@ declare namespace App {
     workspace: string | null
   }
 }
+
+// Astro inyecta aquí la inicialización de React para el servidor de desarrollo.
+declare module 'astro:scripts/before-hydration.js'
