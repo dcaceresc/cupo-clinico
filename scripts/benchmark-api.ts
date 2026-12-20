@@ -1,3 +1,4 @@
+import { measureWrites } from './benchmark-writes.ts'
 import assert from 'node:assert/strict'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { readResource } from '../server/api/resources.ts'
@@ -11,6 +12,8 @@ import { waitingFixture } from './waiting-fixture.ts'
 
 const connection = connectLocal('test')
 let statements = 0
+let returned = 0
+connection.db.$client.on('connect', client => client.connection.on('dataRow', () => returned++))
 const db = drizzle(connection.db.$client, {
   logger: {
     logQuery() {
@@ -80,6 +83,7 @@ try {
   console.log(rows[0].version)
   await migrateDatabase(db)
   await seedDemo(db)
+  await measureWrites(db, () => ({ statements, rows: returned }))
   const { key, cleanup } = await waitingFixture(db)
   try {
     await benchmark(key)
