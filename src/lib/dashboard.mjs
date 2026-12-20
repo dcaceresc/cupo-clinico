@@ -50,6 +50,7 @@ const esc = (value) => String(value).replace(/[&<>"']/g, (character) => ({
 })[character])
 const pill = (status) => `<span class="pill ${esc(status)}"><i></i>${esc(statusLabels[status])}</span>`
 const asDate = (date) => date.slice(0, 10).split('-').reverse().join('/')
+const asDateTime = date => `${asDate(date)} ${date.slice(11, 16)}`
 let state = restore()
 let appointmentGroup = 'scheduled'
 let showingSlots = false
@@ -406,7 +407,7 @@ function renderReminders() {
     && row.fecha_hora.startsWith(day))
   const rows = reportPage('reminders', filtered, '0 recordatorios')
   const empty = patient || specialty || day ? 'No hay recordatorios que coincidan con los filtros.' : 'Sin citas pendientes con riesgo registrado.'
-  $('reminders').innerHTML = rows.map(row => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(row.fecha_hora)}</td><td>${esc(row.especialidad)}</td><td>${row.absences}</td></tr>`).join('')
+  $('reminders').innerHTML = rows.map(row => `<tr><td><strong>${esc(row.paciente_id)}</strong></td><td>${esc(asDateTime(row.fecha_hora))}</td><td>${esc(row.especialidad)}</td><td>${row.absences}</td></tr>`).join('')
     || `<tr><td colspan="4" class="empty">${empty}</td></tr>`
 }
 
@@ -423,8 +424,8 @@ function renderHistory() {
   const rows = reportPage('history', offers, '0 ofertas')
   const empty = query || day || reply ? 'No hay ofertas que coincidan con los filtros.' : 'Todavía no hay ofertas.'
   $('offer-history').innerHTML = rows.map(([id, row]) =>
-    `<tr><td>${esc(id)}</td><td>${esc(row.paciente_id)}</td><td>${esc(row.at)}</td><td>${replies[row.reply]}</td>
-    <td>${esc(row.respondedAt ?? '—')}</td></tr>`).join('')
+    `<tr><td>${esc(id)}</td><td>${esc(row.paciente_id)}</td><td>${esc(asDateTime(row.at))}</td><td>${replies[row.reply]}</td>
+    <td>${row.respondedAt ? esc(asDateTime(row.respondedAt)) : '—'}</td></tr>`).join('')
     || `<tr><td colspan="5" class="empty">${empty}</td></tr>`
 }
 
