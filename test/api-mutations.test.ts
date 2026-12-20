@@ -3,8 +3,7 @@ import { randomUUID } from 'node:crypto'
 import test from 'node:test'
 import data from '../src/data/demo.json' with { type: 'json' }
 import { writeResource } from '../server/api/mutations.ts'
-import { memoryRepository } from './memory-repository.ts'
-import { createAgendaService } from '../server/services/agenda-service.ts'
+import { createAgendaService, memoryRepository } from './memory-repository.ts'
 
 const id = 'CIT-0068'
 const base = 'http://localhost/api/v1/'

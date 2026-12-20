@@ -12,7 +12,38 @@ Medición del 20 de diciembre de 2026 en Linux x86-64, AMD Ryzen 5 5600X, Node.j
 
 La apertura consulta en paralelo la sesión y el reloj, y después solicita en paralelo las citas y los catálogos de especialidades, profesionales y boxes. El 16/12 solo hay una cita agendada. Su respuesta ocupa **459 bytes**. El 17/12 permite medir una página completa. La espera es la consulta más lenta de las tres. La API devuelve siete filas con el total de 5.000.
 
-Cada escenario de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la serie local con una sentencia por recurso. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
+Cada escenario de lectura de `pnpm benchmark:db` hace una ejecución de calentamiento y 31 mediciones. La tabla recoge la serie local con una sentencia por recurso. La mediana y el percentil 95 corresponden a las posiciones 16 y 30 de la serie ordenada. Drizzle cuenta las sentencias, incluidas las de apertura y cierre de transacciones. Se miden los cuerpos UTF-8 sin comprimir y el tiempo desde la creación de la petición en Node hasta la lectura del JSON, con validación, consultas y serialización. Se excluyen la preparación de datos, el transporte HTTP, los recursos estáticos y el renderizado. La latencia de Vercel y el arranque de Neon requieren mediciones en esos entornos.
+
+## Escrituras en PostgreSQL
+
+En una sesión con 5.000 pacientes en espera, **confirmar una cita pasó de transferir 5.155 filas a transferir 3**. La primera contiene la versión bloqueada, la segunda los datos del reloj y la tercera la cita con sus antecedentes. La consulta de confirmación no accede a la lista de espera. Para seleccionar al siguiente candidato se pide una sola fila elegible por cupo.
+
+### Cómo reproducir la comparación
+
+Ejecuta `pnpm test:db` y después `pnpm benchmark:db` en la base de pruebas. La línea base corresponde al commit `41a2daa`, con el mismo instrumento de medición y el repositorio anterior. Ambas series usaron PostgreSQL 18.7 local en una instancia temporal independiente de Docker, Node.js 26.15.1 y 153 citas. No se midió Neon.
+
+Cada tamaño de espera se prueba con 31 recorridos de la misma cita ficticia, sin reloj activo ni vencimientos. Cada recorrido confirma, cancela, rechaza la primera oferta y acepta la segunda. Se restaura la sesión entre recorridos fuera del intervalo medido. Los tiempos cubren el servicio y PostgreSQL, sin HTTP ni actualizaciones posteriores de la interfaz. La primera creación de una sesión, los cierres y la reasignación de ofertas incompatibles pueden requerir trabajo adicional.
+
+La flecha separa la línea base del resultado nuevo. Las sentencias incluyen el inicio y el cierre de la transacción. El controlador de PostgreSQL cuenta mensajes `DataRow` devueltos a Node.js. Este valor no indica cuántas filas examinó internamente el motor. Se muestran máximos para ambos recuentos y percentiles en milisegundos para la duración.
+
+| Espera | Acción | Sentencias | Filas | Mediana (ms) | P95 (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 40 | Confirmar | 14 → 6 | 195 → 3 | 5,37 → 2,22 | 12,16 → 4,47 |
+| 40 | Cancelar | 16 → 7 | 196 → 4 | 6,32 → 3,59 | 12,36 → 6,18 |
+| 40 | Rechazar | 15 → 7 | 200 → 4 | 5,96 → 3,40 | 9,91 → 6,98 |
+| 40 | Aceptar | 17 → 8 | 203 → 4 | 5,98 → 4,11 | 11,29 → 7,34 |
+| 5.000 | Confirmar | 14 → 6 | 5.155 → 3 | 24,59 → 2,85 | 32,62 → 4,10 |
+| 5.000 | Cancelar | 16 → 7 | 5.156 → 4 | 31,06 → 4,41 | 37,47 → 6,22 |
+| 5.000 | Rechazar | 15 → 7 | 5.160 → 4 | 28,91 → 4,56 | 35,09 → 6,83 |
+| 5.000 | Aceptar | 17 → 8 | 5.163 → 4 | 30,65 → 5,68 | 41,36 → 8,39 |
+| 50.000 | Confirmar | 14 → 6 | 50.155 → 3 | 212,61 → 3,10 | 258,08 → 5,07 |
+| 50.000 | Cancelar | 16 → 7 | 50.156 → 4 | 254,33 → 4,61 | 338,24 → 6,86 |
+| 50.000 | Rechazar | 15 → 7 | 50.160 → 4 | 263,74 → 4,64 | 323,78 → 6,60 |
+| 50.000 | Aceptar | 17 → 8 | 50.163 → 4 | 254,41 → 6,20 | 309,22 → 8,42 |
+
+El benchmark exige al menos un 50 % menos de sentencias por operación y un máximo de 3 filas al confirmar o 4 en las demás acciones de este recorrido. También informa la mediana de la variación de memoria de JavaScript en bytes (`heapDelta`). Con 50.000 entradas, la variación al confirmar pasó de 32.708.488 a 134.752 bytes. La recolección de basura puede producir valores negativos, por lo que esta diferencia no mide el máximo de memoria ni se usa como requisito de aprobación.
+
+Con 50.000 pacientes, `EXPLAIN (ANALYZE, BUFFERS)` mostró un recorrido del índice `waiting_candidates_idx` para encontrar al siguiente candidato y de `appointments_patient_idx` para excluir solapamientos. Se conservaron los índices existentes.
 
 ## Latencia de red
 

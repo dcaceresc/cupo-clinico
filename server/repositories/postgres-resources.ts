@@ -139,19 +139,7 @@ async function candidatePage(tx: Transaction | Database, key: string, q: Resourc
     )
   ).rows
   if (!slot) return 'missingSlot' as const
-  // R3 y R6. Excluir ofertas previas del cupo y cualquier cita solapada del paciente.
-  const overlap = sql`a.starts_at < ${slot.starts_at}::timestamp + make_interval(mins => ${slot.duration_minutes})
-      and a.starts_at + make_interval(mins => a.duration_minutes) > ${slot.starts_at}::timestamp`
-  const eligible = sql`and w.center_id = ${slot.center_id} and w.specialty_code = ${slot.specialty_code}
-      and not exists (select 1 from offers o where o.session_id = w.session_id
-        and o.appointment_id = ${q.id} and o.patient_id = w.patient_id)
-      and not exists (select 1 from appointments a where a.session_id = w.session_id
-        and a.patient_id = w.patient_id and a.status not in ('cancelada', 'no_asistio')
-        and ${overlap})
-      and not exists (select 1 from offers o join appointments a
-        on a.session_id = o.session_id and a.id = o.appointment_id
-        where o.session_id = w.session_id and o.patient_id = w.patient_id and o.reply = 'pending'
-        and ${overlap})`
+  const eligible = eligibleCandidates(slot, q.id)
   const [row] = (await tx.execute<{ result: PageResult }>(sql`select ${waitingQuery(key, q, eligible)} as result`)).rows
   return pageResult(row.result, q)
 }
@@ -267,10 +255,7 @@ export async function postgresResource(db: Database, workspace: string | null, q
       case when ${q.resource === 'clock'} then (select count(*)::int from recoveries
         where session_id = s.id and status = 'open') end as pending,
       case when c.at is not null or ${q.resource === 'clock'} then (
-        select ${dateTime(sql`min(case when r.status = 'open' then a.starts_at
-          else a.starts_at + make_interval(mins => a.duration_minutes) end)`)}
-        from appointments a left join recoveries r on r.session_id = a.session_id and r.appointment_id = a.id
-        where a.session_id = s.id and (a.status in ('agendada', 'confirmada') or r.status = 'open')
+        ${nextDeadline}
       ) end as deadline
       from sessions s left join simulation_clocks c on c.session_id = s.id where s.id = ${key}`)
     ).rows
@@ -290,3 +275,32 @@ export async function postgresResource(db: Database, workspace: string | null, q
   if (projection || q.resource === 'session' || q.resource === 'clock') return read(db)
   return db.transaction(read, { isolationLevel: 'repeatable read', accessMode: 'read only' })
 }
+
+export function eligibleCandidates(
+  slot: {
+    center_id: string | SQL
+    specialty_code: string | SQL
+    starts_at: string | SQL
+    duration_minutes: number | SQL
+  },
+  id: string | SQL,
+) {
+  // R3 y R6. Excluir ofertas previas del cupo y cualquier cita solapada del paciente.
+  const overlap = sql`a.starts_at < ${slot.starts_at}::timestamp + make_interval(mins => ${slot.duration_minutes})
+      and a.starts_at + make_interval(mins => a.duration_minutes) > ${slot.starts_at}::timestamp`
+  return sql`and w.center_id = ${slot.center_id} and w.specialty_code = ${slot.specialty_code}
+      and not exists (select 1 from offers o where o.session_id = w.session_id
+        and o.appointment_id = ${id} and o.patient_id = w.patient_id)
+      and not exists (select 1 from appointments a where a.session_id = w.session_id
+        and a.id <> ${id} and a.patient_id = w.patient_id and a.status not in ('cancelada', 'no_asistio')
+        and ${overlap})
+      and not exists (select 1 from offers o join appointments a
+        on a.session_id = o.session_id and a.id = o.appointment_id
+        where o.session_id = w.session_id and o.patient_id = w.patient_id and o.reply = 'pending'
+        and ${overlap})`
+}
+
+export const nextDeadline = sql`select ${dateTime(sql`min(case when r.status = 'open' then a.starts_at
+          else a.starts_at + make_interval(mins => a.duration_minutes) end)`)}
+        from appointments a left join recoveries r on r.session_id = a.session_id and r.appointment_id = a.id
+        where a.session_id = s.id and (a.status in ('agendada', 'confirmada') or r.status = 'open')`

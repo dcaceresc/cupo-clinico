@@ -1,4 +1,4 @@
-import type { AgendaState } from '../../src/lib/agenda-types.ts'
+import type { AgendaState } from '../src/lib/agenda-types.ts'
 
 export interface AgendaRecord {
   state: AgendaState

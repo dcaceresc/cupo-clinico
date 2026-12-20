@@ -7,9 +7,11 @@ import { waitingFixture } from './waiting-fixture.ts'
 export async function measureWrites(db: Database, counts: () => { statements: number; rows: number }) {
   const service = await postgresService(db, () => 0)
   const id = 'CIT-0054'
+  // Línea base de la implementación que reconstruía la sesión completa.
+  const baseline = { confirmada: 14, cancelada: 16, rejected: 15, accepted: 17 }
   for (const size of [40, 5000, 50000]) {
     const { key, rows, cleanup } = await waitingFixture(db, size)
-    const samples = new Map<string, { ms: number; queries: number; rows: number; heap: number }[]>()
+    const samples = new Map<keyof typeof baseline, { ms: number; queries: number; rows: number; heap: number }[]>()
     try {
       for (let i = 0; i < 31; i++) {
         let patient = ''
@@ -50,12 +52,16 @@ export async function measureWrites(db: Database, counts: () => { statements: nu
       }
       for (const [action, list] of samples) {
         const times = list.map(r => r.ms).sort((a, b) => a - b)
+        const queries = Math.max(...list.map(r => r.queries))
+        const returned = Math.max(...list.map(r => r.rows))
+        assert.ok(queries * 2 <= baseline[action], action)
+        assert.ok(returned <= (action === 'confirmada' ? 3 : 4), action)
         console.log(
           JSON.stringify({
             size,
             action,
-            queries: Math.max(...list.map(r => r.queries)),
-            rows: Math.max(...list.map(r => r.rows)),
+            queries,
+            rows: returned,
             heapDelta: list.map(r => r.heap).sort((a, b) => a - b)[15],
             p50: times[15],
             p95: times[29],

@@ -1,3 +1,5 @@
+import { drizzle } from 'drizzle-orm/node-postgres'
+import type { AgendaMutation } from '../../src/lib/agenda-types.ts'
 import { waitingFixture } from '../../scripts/waiting-fixture.ts'
 import { writeResource } from '../../server/api/mutations.ts'
 import { readResource, resourceQuery } from '../../server/api/resources.ts'
@@ -26,9 +28,10 @@ import {
 } from '../../server/db/schema.ts'
 import data from '../../src/data/demo.json' with { type: 'json' }
 
-import { initialState } from '../../src/lib/agenda.ts'
-import { postgresAgendas, pruneSessions } from '../../server/repositories/postgres-agendas.ts'
-import { readTemplate } from '../../server/repositories/postgres-read.ts'
+import { initialState, processMutation } from '../../src/lib/agenda.ts'
+import { pruneSessions } from '../../server/repositories/postgres-agendas.ts'
+import { readTemplate, readSession } from './read-state.ts'
+import { changes, flush } from '../../server/repositories/postgres-changes.ts'
 import { postgresService } from '../../server/postgres-api.ts'
 const { db, close } = connectLocal('test')
 
@@ -143,15 +146,18 @@ test('R6: adjacent appointments succeed, overlaps roll back the session version'
   t.after(async () => {
     await db.delete(sessions).where(eq(sessions.id, key))
   })
-  const repo = postgresAgendas(db)
-  const state = initialState(data)
-  const row = state.agenda[0]
-  state.agenda = [row, { ...row, cita_id: 'adjacent', fecha_hora: '2026-12-16 09:30' }]
-  assert.ok(await repo.save(key, null, { state, version: 1 }))
-  const changed = structuredClone(state)
-  changed.agenda.push({ ...row, cita_id: 'overlap', fecha_hora: '2026-12-16 09:29' })
-  assert.equal(await repo.save(key, '1', { state: changed, version: 2 }, state), false)
-  assert.equal((await repo.read(key))?.load().version, 1)
+  const row = initialState(data).agenda[0]
+  await db.insert(sessions).values({ id: key, version: 1 })
+  await db.insert(appointments).values(appointmentRow(key, row))
+  const batch = changes()
+  batch.replacement = { ...row, cita_id: 'adjacent', fecha_hora: '2026-12-16 09:30' }
+  await db.transaction(tx => flush(tx, key, batch))
+  batch.replacement = { ...row, cita_id: 'overlap', fecha_hora: '2026-12-16 09:29' }
+  await assert.rejects(
+    db.transaction(tx => flush(tx, key, batch, true)),
+    (error: unknown) => error instanceof Error && error.cause instanceof DatabaseError && error.cause.code === '23P01',
+  )
+  assert.equal((await readSession(db, key))?.version, 1)
   assert.equal(await db.$count(appointments, eq(appointments.sessionId, key)), 2)
   await db.insert(appointments).values(appointmentRow(key, { ...row, cita_id: 'cancelled', estado: 'cancelada' }))
 })
@@ -169,7 +175,7 @@ test('R2/R5: concurrent responses commit one offer, one replacement and the orig
   const accept = { action: 'reply', id, patient: 'PAC-014', reply: 'accepted', version: 3 } as const
   const replies = await Promise.all([service.mutate(key, accept), service.mutate(key, accept)])
   assert.equal(replies.filter(r => r === 'conflict').length, 1)
-  const saved = (await postgresAgendas(db).read(key))!.load()
+  const saved = (await readSession(db, key))!
   assert.equal(saved.version, 4)
   assert.deepEqual(
     saved.state.recoveries[id].offers.map(row => row.reply),
@@ -197,14 +203,14 @@ test('R1: clock precision survives reload and concurrent closures stay isolated'
   const second = await create()
   await api.mutate(first, { ...cancel, version: 1 })
   const resume = await postgresService(db, () => now)
-  const restored = (await postgresAgendas(db).read(first))!.load()
+  const restored = (await readSession(db, first))!
   assert.equal(restored.state.recoveries[id].at, '2026-12-17 09:00:00')
   assert.equal(restored.state.clock?.startedAt, now)
   now += 90 * 60_000
   const results = await Promise.all([resume.session(second), resume.session(second)])
   for (const response of results) {
     assert.ok(typeof response !== 'string' && response.version === 2)
-    const saved = (await postgresAgendas(db).read(second))!.load()
+    const saved = (await readSession(db, second))!
     assert.equal(saved.version, 2)
     assert.equal(saved.state.recoveries[id], undefined)
     assert.equal(saved.state.events.filter(row => row.appointment === id).length, 1)
@@ -264,7 +270,7 @@ test('R3/R5: project only open slots, eligible candidates, events and scoped off
     await db.delete(sessions).where(eq(sessions.id, key))
   })
   await api.mutate(key, { ...cancel, id: 'CIT-0069', version: 1 })
-  const record = await postgresAgendas(db).read(key)
+  const record = await readSession(db, key)
   assert.ok(record)
   const next = await postgresResource(db, key, query('candidates', 'limit=1'), 123)
   assert.ok(
@@ -279,13 +285,13 @@ test('R3/R5: project only open slots, eligible candidates, events and scoped off
     const q = query(resource, resource === 'offers' ? 'reply=pending&appointment=' + id : '')
     const result = await postgresResource(db, key, q, 123)
     assert.ok(result && result !== 'expired')
-    assert.deepEqual(result.data, memoryResource(data, record.load().state, q, 123), resource)
+    assert.deepEqual(result.data, memoryResource(data, record.state, q, 123), resource)
   }
   for (const search of ['cit0068', 'pac-022', 'pendiente', 'Rechazó', 'sin coincidencias']) {
     const q = query('offers', 'limit=1&search=' + encodeURIComponent(search))
     const result = await postgresResource(db, key, q, 123)
     assert.ok(result && result !== 'expired')
-    assert.deepEqual(result.data, memoryResource(data, record.load().state, q, 123), search)
+    assert.deepEqual(result.data, memoryResource(data, record.state, q, 123), search)
   }
   assert.equal(await postgresResource(db, randomUUID(), query('events'), 0), null)
 })
@@ -360,7 +366,7 @@ test('R2/R5/R6: v1 competing resets and acceptances commit exactly once across s
   const accept = { version: 2, reply: 'accepted' }
   const results = await Promise.all(clients.map((_, i) => write(i, 'reply', accept, pending.data.offer.id)))
   assert.deepEqual(results.map(response => response.status).sort(), [200, 409])
-  const record = (await postgresAgendas(db).read(workspace))!.load()
+  const record = (await readSession(db, workspace))!
   assert.equal(record.version, 3)
   assert.equal(record.state.recoveries[id].status, 'assigned')
   assert.deepEqual(
@@ -415,4 +421,163 @@ test('R1: v1 resources return bounded projections and never expose unrelated rec
   const missing = await readResource(new Request(url), null, 'appointment', 'CIT-unknown', read)
   assert.equal(missing.status, 404)
   assert.equal((await missing.json()).error.code, 'missingAppointment')
+})
+
+test('R1: bound ordinary writes and reject stale versions before reading appointment data', async t => {
+  const { key, cleanup } = await waitingFixture(db)
+  t.after(cleanup)
+  const queries: string[] = []
+  const traced = drizzle(db.$client, {
+    logger: {
+      logQuery(query) {
+        queries.push(query)
+      },
+    },
+  })
+  const service = await postgresService(traced, () => 0)
+  assert.equal(queries.length, 0)
+  const target = 'CIT-0054'
+  const confirm = { action: 'transition', id: target, status: 'confirmada', version: 0 } as const
+  const result = await service.mutate(key, confirm)
+  assert.ok(typeof result !== 'string' && result.version === 1)
+  assert.ok(queries.length <= 7)
+  assert.doesNotMatch(queries.join(' '), /waiting_list|insert into simulation_clocks/i)
+  queries.length = 0
+  assert.equal(await service.mutate(key, confirm), 'conflict')
+  assert.doesNotMatch(queries.join(' '), /appointments|waiting_list|offers|appointment_events/i)
+  const clock = await service.mutate(key, { action: 'clock', version: 1, at: '2026-12-17 09:01' })
+  assert.ok(typeof clock !== 'string')
+  for (const [index, status] of (['llego', 'atendida', 'no_asistio'] as const).entries()) {
+    queries.length = 0
+    const answer = await service.mutate(key, {
+      action: 'transition',
+      id: status === 'no_asistio' ? 'CIT-0053' : target,
+      status,
+      version: index + 2,
+    })
+    assert.ok(typeof answer !== 'string' && answer.version === index + 3)
+    assert.doesNotMatch(queries.join(' '), /waiting_list|insert into simulation_clocks/i)
+  }
+})
+
+test('R1: roll back failed creation and commit exactly one concurrent first transition', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const service = await postgresService(db, () => 0)
+  assert.equal(await service.mutate(key, { ...cancel, id: 'unknown' }, true), 'missingAppointment')
+  assert.equal(await db.$count(sessions, eq(sessions.id, key)), 0)
+  const first = { action: 'transition', status: 'confirmada', id: 'CIT-0053', version: 0 } as const
+  const results = await Promise.all([service.mutate(key, first, true), service.mutate(key, first, true)])
+  assert.equal(results.filter(item => item === 'conflict').length, 1)
+  const saved = await readSession(db, key)
+  assert.equal(saved?.version, 1)
+  assert.equal(saved?.state.clock, undefined)
+  assert.equal(saved?.state.events.length, 1)
+  assert.deepEqual(saved?.state.waiting, data.lista_espera)
+})
+
+test('R2/R3/R5: match offline replacements, incompatible offers and subsequent cancellation', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const service = await postgresService(db, () => 0)
+  const expected = initialState(data)
+  const sequence: AgendaMutation[] = [
+    cancel,
+    { ...cancel, id: 'CIT-0053', version: 1 },
+    { action: 'reply', id, patient: 'PAC-022', reply: 'accepted', version: 2 },
+    { ...cancel, id: id + '-R', version: 3 },
+    { action: 'clock', at: '2026-12-17 10:30', version: 4 },
+  ]
+  for (const input of sequence) {
+    assert.equal(processMutation(expected, input, 0).accepted, true)
+    const result = await service.mutate(key, input, !input.version)
+    assert.ok(typeof result !== 'string')
+    const record = await readSession(db, key)
+    assert.equal(record?.version, input.version + 1)
+    assert.deepEqual(record?.state, expected)
+  }
+})
+
+test('R1/R2: persist the deadline once when a reply expires at the start of the appointment', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  let now = 0
+  const service = await postgresService(db, () => now)
+  const expected = initialState(data)
+  const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
+  for (const input of [start, { ...cancel, version: 1 }]) {
+    assert.equal(processMutation(expected, input, now).accepted, true)
+    await service.mutate(key, input, input === start)
+  }
+  now = 3600000
+  const input = { action: 'reply', id, patient: 'PAC-022', reply: 'accepted', version: 2 } as const
+  assert.equal(processMutation(expected, input, now).accepted, false)
+  assert.equal(await service.mutate(key, input), 'rejected')
+  assert.equal(await service.mutate(key, { ...input, version: 3 }), 'conflict')
+  const record = await readSession(db, key)
+  assert.equal(record?.version, 3)
+  assert.deepEqual(record?.state, expected)
+})
+
+test('R1/R2: reuse the clock without resetting seconds and skip the queue for late cancellations', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const queries: string[] = []
+  const traced = drizzle(db.$client, {
+    logger: {
+      logQuery(query) {
+        queries.push(query)
+      },
+    },
+  })
+  let now = 100
+  const service = await postgresService(traced, () => now)
+  const start = { action: 'clock', at: '2026-12-17 09:00', version: 0 } as const
+  await service.mutate(key, start, true)
+  now += 1000
+  queries.length = 0
+  const same = await service.mutate(key, { ...start, version: 1 })
+  assert.ok(typeof same !== 'string' && 'clock' in same && same.clock?.startedAt === 100)
+  assert.equal(same.version, 2)
+  const answer = await service.mutate(key, { ...cancel, version: 2 })
+  assert.ok(typeof answer !== 'string' && 'recovery' in answer && answer.recovery === 'late')
+  assert.doesNotMatch(queries.join(' '), /waiting_list|insert into simulation_clocks/i)
+})
+
+test('R3/R5: advance unanswered offers in order until exhaustion and reject stale replies', async t => {
+  const key = randomUUID()
+  t.after(async () => {
+    await db.delete(sessions).where(eq(sessions.id, key))
+  })
+  const service = await postgresService(db, () => 0)
+  const expected = initialState(data)
+  let input: AgendaMutation = cancel
+  for (let index = 0; index <= data.lista_espera.length; index++) {
+    assert.ok(processMutation(expected, input, 0).accepted)
+    const result = await service.mutate(key, input, index === 0)
+    assert.ok(typeof result !== 'string' && 'offer' in result)
+    if (!result.offer) {
+      assert.equal(result.recovery, 'exhausted')
+      assert.equal(await service.mutate(key, { action: 'offer', id, version: result.version }), 'rejected')
+      break
+    }
+    assert.equal(result.offer.paciente_id, expected.recoveries[id].offers.at(-1)?.paciente_id)
+    input = { action: 'reply', id, patient: result.offer.paciente_id, reply: 'unanswered', version: result.version }
+  }
+  const saved = await readSession(db, key)
+  assert.ok(saved)
+  assert.equal(saved.state.recoveries[id].status, 'exhausted')
+  assert.deepEqual(saved.state, expected)
+  assert.equal(
+    await service.mutate(key, { action: 'reply', id, patient: 'PAC-022', reply: 'accepted', version: saved.version }),
+    'conflict',
+  )
 })

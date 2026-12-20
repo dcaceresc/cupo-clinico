@@ -1,7 +1,7 @@
 import { desc, eq, sql } from 'drizzle-orm'
 import type { AgendaState, DemoData } from '../../src/lib/agenda-types.ts'
-import type { Database, Transaction } from '../db/connection.ts'
-import { templateId } from '../db/rows.ts'
+import type { Database, Transaction } from '../../server/db/connection.ts'
+import { templateId } from '../../server/db/rows.ts'
 import {
   appointments,
   appointmentEvents,
@@ -14,7 +14,7 @@ import {
   simulationClocks,
   specialties,
   waitingList,
-} from '../db/schema.ts'
+} from '../../server/db/schema.ts'
 
 async function readRows(tx: Transaction, key: string) {
   const agenda = await tx

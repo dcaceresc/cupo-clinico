@@ -4,6 +4,8 @@ Agenda ambulatoria para el desafío «No-show, cupos que no se pierden». El con
 
 [Probar la demo publicada](https://cupo-clinico.vercel.app/) · [Documentación interactiva de la API](https://cupo-clinico.vercel.app/docs/)
 
+[Cómo funciona el sistema, desde la pantalla hasta PostgreSQL](docs/system-flow.md)
+
 La URL pública corresponde a la rama `main`. Para revisar cambios de otra rama, ejecuta esa versión localmente.
 
 ## Ejecutar
@@ -162,7 +164,7 @@ La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL 
 
 Astro sirve las rutas de `src/pages/api/` tanto en desarrollo como en la vista previa y Vercel. React usa `/api/v1/` en todas las vistas. La ruta `/api/agenda` se retiró. [Scalar](http://localhost:4321/docs/) y [OpenAPI](public/openapi.json) documentan las 15 consultas y 9 operaciones de escritura.
 
-Al consultar `GET /api/v1/session` sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, las reglas de la agenda procesan la sesión completa y se vuelve a leer la proyección en una transacción nueva.
+Al consultar `GET /api/v1/session` sin identificador, la respuesta contiene `data.workspace` nulo, `data.version` igual a cero y `data.serverNow` en milisegundos Unix. La consulta no crea una sesión. Para una sesión existente, el servicio procesa los vencimientos antes de responder. En PostgreSQL, la consulta de sesión devuelve los metadatos sin reconstruir la agenda. Cuando hay cierres pendientes o cambia el día, el servidor procesa únicamente las citas y ofertas vencidas, actualiza el día cuando corresponde y repite la consulta de la vista.
 
 Las otras consultas GET devuelven `data` junto a `meta.version` y `meta.serverNow`. Las colecciones contienen `data.items` y `data.pagination` con `total`, `page` y `limit`. La primera página es 1. El tamaño predeterminado es 20 y el máximo 100. Una página superior a la última devuelve la última disponible. Cada consulta de PostgreSQL usa la misma instantánea para la versión, el recuento y las filas.
 
@@ -201,7 +203,7 @@ Para reproducir la reasignación de Cardiología desde una sesión nueva, config
 
 Pedir la oferta de un cupo con oferta pendiente devuelve la vigente. Si se agotaron los candidatos y el cupo aún no empezó, la solicitud vuelve a evaluar la disponibilidad. Una oferta respondida no se puede reutilizar para responder en nombre de otra persona.
 
-Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repetido, una versión obsoleta o una respuesta reemplazada devuelven 409. Consulta la sesión y el recurso afectado antes de volver a actuar. Una transición fuera de horario devuelve 422. Los cierres automáticos pendientes pueden guardarse aunque se rechace la acción. En PostgreSQL, la actualización condicional de la versión, las citas, el reloj, la espera, las recuperaciones, las ofertas y los eventos forman una sola transacción.
+Conserva el mismo UUID y versión al reintentar una petición. Un reinicio repetido, una versión obsoleta o una respuesta reemplazada devuelven 409. Consulta la sesión y el recurso afectado antes de volver a actuar. Una transición fuera de horario devuelve 422. Los cierres automáticos pendientes pueden guardarse aunque se rechace la acción. En PostgreSQL, el bloqueo de la sesión, la comprobación de versión, las citas, el reloj, la espera, las recuperaciones, las ofertas y los eventos forman una sola transacción.
 
 ### Carga por vista y caché
 
@@ -219,14 +221,16 @@ La interfaz usa `src/lib/dashboard/agenda-client.ts` para consultar la API o eje
 | --- | --- |
 | `server/agenda-api.ts` | Seleccionar la conexión PostgreSQL del entorno e inicializar el servicio. |
 | `server/api/` | Validar las solicitudes de la API v1 y traducir los resultados a respuestas HTTP. |
-| `server/services/agenda-service.ts` | Coordinar la lectura de la sesión, el control de versión, los vencimientos y el guardado. |
-| `server/repositories/` | Consultar las proyecciones SQL y comprobar la revisión de la sesión al guardar. |
+| `server/services/postgres-agenda.ts` | Coordinar el bloqueo de la sesión, la comprobación de versión, los vencimientos y el guardado. |
+| `server/repositories/` | Consultar los datos de cada operación y guardar sus efectos por lotes. |
 | `src/lib/agenda.ts` y `src/lib/simulation-time.ts` | Aplicar R1–R7 y calcular los límites temporales con el instante recibido. |
 | `src/lib/agenda-query.ts` | Preparar el índice, los filtros, la paginación y los datos del informe. |
 
+La primera escritura copia las citas y la espera dentro de PostgreSQL. En una sesión existente, confirmar una cita sin vencimientos pendientes solo transfiere al servidor la versión, los datos de sincronización y la cita con sus antecedentes. La selección de candidatos usa un límite de una persona por cupo. Consulta [las mediciones de escritura](docs/performance.md#escrituras-en-postgresql).
+
 Cada intento de lectura o escritura usa un único instante para resolver los vencimientos y la acción solicitada. Si una cita vence al mismo tiempo que se intenta registrar su llegada, se guarda el cierre y la API rechaza la llegada. Una lectura puede repetirse hasta completar tres intentos si otra petición se anticipa al guardar. Las acciones de usuario devuelven un conflicto sin repetirse.
 
-Para probar el servicio sin HTTP ni PostgreSQL, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
+Para probar el comportamiento de referencia sin HTTP ni PostgreSQL, ejecuta `node --test test/agenda-service.test.ts`. Las pruebas controlan el tiempo y usan un repositorio en memoria. La demo sin conexión conserva su propia persistencia y comparte las reglas con el servidor.
 
 ## Identidad visual
 
