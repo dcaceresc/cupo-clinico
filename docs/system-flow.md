@@ -265,13 +265,21 @@ Todas las rutas de las tablas llevan el prefijo `/api/v1`. En una sesión propia
 | `/appointments` | Día o rango, grupo, filtros y página | Citas con riesgo, paginación y conteos |
 | `/appointments/{id}` | ID de cita | Una cita con riesgo |
 | `/appointments/{id}/events` | ID y página | Hora, acción, detalle y actor de cada evento |
-| `/waiting-list` | Centro, especialidad, prioridad, paciente o página | Entradas de espera ordenadas |
+| `/waiting-list` | Centro, especialidad, prioridad, paciente, página, límite y cursor opcional | Entradas ordenadas, total y cursores disponibles |
 | `/slots` | Filtros y página | Cupos con oferta pendiente, paciente y prioridad |
 | `/slots/{id}/candidates` | ID de cupo abierto y página | Candidatos elegibles para ese cupo |
 | `/offers` | Cita, respuesta, búsqueda, fechas o página | Ofertas, pacientes, horas, respuestas y actores |
 | `/reports/metrics` | Sesión | Cupos liberados, asignados, tardíos, agotados, cancelaciones de plantilla e inasistencias |
 | `/reports/reminders` | Fechas, paciente, especialidad o página | Citas agendadas o confirmadas desde la referencia con al menos dos inasistencias históricas en la ventana de 90 días |
 | `/catalogs/specialties`, `/catalogs/professionals`, `/catalogs/boxes`, `/catalogs/centers` | Paginación | Opciones de filtros y datos de centros |
+
+### Navegar por la lista de espera
+
+La primera petición usa `page=1&limit=7`. Si hay más entradas, el servidor incluye `meta.nextCursor`. Para avanzar, el navegador envía `page=2&limit=7` y añade ese valor como `cursor`. Para volver usa `meta.previousCursor` con el número de página anterior. El cliente trata ambos valores como opacos.
+
+La precarga y la navegación comparten la caché por sesión, filtros, límite y página. Cuando falta la página solicitada, el navegador busca un cursor en las páginas vecinas que sigan válidas. Si cambia un filtro o se salta a una página sin cursor disponible, basta con enviar el número de página. La demo sin conexión conserva la paginación en memoria.
+
+El servidor responde con HTTP 400 si el cursor tiene un formato inválido o pertenece a otra sesión, página, combinación de filtros o límite. Si solo cambió la versión de la sesión, PostgreSQL recalcula la página por número y la ajusta al nuevo total. La respuesta conserva `data.pagination` para los clientes anteriores.
 
 ### Cambios
 

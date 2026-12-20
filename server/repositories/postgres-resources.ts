@@ -1,7 +1,8 @@
+import { waitingCursors } from '../waiting-cursor.ts'
 import { sql } from 'drizzle-orm'
-import type { Database } from '../db/connection.ts'
+import type { Database, Transaction } from '../db/connection.ts'
 import type { Appointment } from '../../src/lib/agenda-types.ts'
-import type { ResourceQuery } from '../../src/lib/agenda-query.ts'
+import type { ReadQuery } from '../waiting-cursor.ts'
 import { pagination } from '../../src/lib/agenda-query.ts'
 import { needsClockRefresh, simulatedTime } from '../../src/lib/simulation-time.ts'
 import { templateId } from '../db/rows.ts'
@@ -15,7 +16,7 @@ type Projection =
   | (Appointment & { risk: boolean })
   | Record<'released' | 'assigned' | 'late' | 'exhausted' | 'previous' | 'missed', number>
 
-function pageResult({ items, total, counts }: PageResult, q: ResourceQuery) {
+function pageResult({ items, total, counts }: PageResult, q: ReadQuery) {
   if (q.resource === 'offers') {
     for (const row of items) {
       if (!row.respondedAt) delete row.respondedAt
@@ -27,7 +28,12 @@ function pageResult({ items, total, counts }: PageResult, q: ResourceQuery) {
 }
 
 // El recurso, la versión y el reloj comparten la instantánea de una sola sentencia.
-export async function postgresResource(db: Database, workspace: string | null, q: ResourceQuery, now: number) {
+export async function postgresResource(
+  db: Database | Transaction,
+  workspace: string | null,
+  q: ReadQuery,
+  now: number,
+) {
   const key = workspace ?? templateId
   const [row] = (
     await db.execute<ClockRow & { version: number; result: Projection | null }>(sql`
@@ -44,6 +50,8 @@ export async function postgresResource(db: Database, workspace: string | null, q
     return { data: { pendingCount: row.pending, clock: clock ?? null, simulatedAt, nextCloseAt: row.deadline }, meta }
   if (!row.result)
     return { data: q.resource === 'candidates' ? ('missingSlot' as const) : ('missingAppointment' as const), meta }
-  const data = 'items' in row.result ? pageResult(row.result, q) : row.result
+  if (!('items' in row.result)) return { data: row.result, meta }
+  const data = pageResult(row.result, q)
+  if (q.resource === 'waiting') return { data, meta: { ...meta, ...waitingCursors(workspace, q, row.version, data) } }
   return { data, meta }
 }

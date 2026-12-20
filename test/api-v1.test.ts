@@ -39,6 +39,9 @@ test('R1: reject unsupported methods and filters before accessing storage and hi
 test('R1: reject duplicate, unsupported, malformed and oversized resource filters', () => {
   for (const params of [
     'page=0',
+    'cursor=invalid',
+    'cursor=bad&cursor=bad',
+    'cursor=' + 'x'.repeat(2049),
     'page=1&page=2',
     'limit=101',
     'priority=low',

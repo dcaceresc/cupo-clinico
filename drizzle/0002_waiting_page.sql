@@ -1,0 +1,1 @@
+CREATE INDEX "waiting_page_idx" ON "waiting_list" USING btree ("session_id","priority","entered","patient_id","center_id","specialty_code");

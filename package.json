@@ -29,6 +29,7 @@
     "format:check": "prettier --check \"*.ts\" \"{server,scripts,src,test}/**/*.{ts,tsx,astro}\"",
     "test:components": "node --import tsx --test --test-isolation=none test/components/*.test.ts",
     "test:e2e": "playwright test",
+    "benchmark:pagination": "node --env-file-if-exists=.env.db scripts/benchmark-pagination.ts",
     "benchmark:db": "node --env-file-if-exists=.env.db scripts/benchmark-api.ts"
   },
   "lint-staged": {

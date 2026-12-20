@@ -1,12 +1,12 @@
 import { randomUUID } from 'node:crypto'
 import { eq, sql } from 'drizzle-orm'
-import type { Database } from '../server/db/connection.ts'
+import type { Database, Transaction } from '../server/db/connection.ts'
 import { appointmentRow } from '../server/db/rows.ts'
 import { appointments, patients, sessions, waitingList } from '../server/db/schema.ts'
 import data from '../src/data/demo.json' with { type: 'json' }
 import { initialState } from '../src/lib/agenda.ts'
 
-export async function waitingFixture(db: Database, size = 5000) {
+export async function waitingFixture(db: Database | Transaction, size = 5000) {
   const key = randomUUID()
   const prefix = 'TEST-' + key + '-'
   const { centro_id, especialidad_codigo } = data.lista_espera[0]

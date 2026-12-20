@@ -688,3 +688,99 @@ test('R1/R5: return the committed clock and newest events after transitions and 
     assert.deepEqual(result.newEvents, history.data.items.slice(0, result.newEvents.length))
   }
 })
+
+test('CA1/R3: follow waiting cursors both ways, reject mismatched filters and fall back after changes', async t => {
+  const { key, cleanup, rows } = await waitingFixture(db, 85)
+  t.after(cleanup)
+  const read = resourceReader({ database: () => db, service: () => postgresAgenda(db), now: () => 0 })
+  const params = (page: number, cursor?: string, filter = '') => {
+    const fields = new URLSearchParams({ workspace: key, limit: '7', page: String(page) })
+    if (cursor) fields.set('cursor', cursor)
+    if (filter) fields.set('priority', filter)
+    return fields
+  }
+  async function get(page: number, cursor?: string, filter = '') {
+    const response = await readResource(
+      new Request('http://localhost/api/v1/waiting-list?' + params(page, cursor, filter)),
+      key,
+      'waiting',
+      undefined,
+      read,
+    )
+    assert.equal(response.status, 200)
+    return (await response.json()) as {
+      data: { items: { paciente_id: string }[]; pagination: { total: number; page: number } }
+      meta: { nextCursor?: string; previousCursor?: string }
+    }
+  }
+  const first = await get(1)
+  assert.ok(first.meta.nextCursor)
+  assert.equal(first.meta.previousCursor, undefined)
+  let current = first
+  const seen = first.data.items.map(row => row.paciente_id)
+  for (let page = 2; page <= 13; page++) {
+    assert.ok(current.meta.nextCursor)
+    current = await get(page, current.meta.nextCursor)
+    assert.deepEqual(current, await get(page))
+    seen.push(...current.data.items.map(row => row.paciente_id))
+  }
+  assert.equal(current.meta.nextCursor, undefined)
+  assert.equal(new Set(seen).size, rows.length)
+  for (let page = 12; page >= 1; page--) {
+    assert.ok(current.meta.previousCursor)
+    current = await get(page, current.meta.previousCursor)
+    assert.deepEqual(current, await get(page))
+  }
+  const filtered = await get(1, undefined, 'Alta')
+  assert.ok(filtered.meta.nextCursor)
+  assert.deepEqual(await get(2, filtered.meta.nextCursor, 'Alta'), await get(2, undefined, 'Alta'))
+  for (const [name, value] of [
+    ['workspace', randomUUID()],
+    ['page', '3'],
+    ['limit', '6'],
+    ['priority', 'Baja'],
+    ['patient', 'PAC'],
+    ['center', 'CEN-01'],
+    ['specialty', 'Cardiología'],
+  ]) {
+    const fields = params(2, first.meta.nextCursor)
+    fields.set(name, value)
+    assert.equal(resourceQuery('waiting', fields), null, name)
+  }
+  await db.transaction(async tx => {
+    await tx.execute(sql`delete from waiting_list where session_id=${key} and patient_id=${seen[0]}`)
+    await tx.update(sessions).set({ version: 1 }).where(eq(sessions.id, key))
+  })
+  const updated = await get(2, first.meta.nextCursor)
+  assert.deepEqual(updated, await get(2))
+  assert.equal(updated.data.items[0].paciente_id, seen[8])
+  assert.equal(updated.data.pagination.total, 84)
+})
+
+test('R3: break cursor ties by center and specialty for the same patient', async t => {
+  const { key, cleanup, rows } = await waitingFixture(db, 1)
+  t.after(cleanup)
+  const centersList = await db.select().from(centers).limit(2)
+  const codes = await db.select().from(specialties).limit(2)
+  await db
+    .insert(waitingList)
+    .values(
+      centersList.flatMap(center => codes.map(code => ({ ...rows[0], centerId: center.id, specialtyCode: code.code }))),
+    )
+    .onConflictDoNothing()
+  const expected = await postgresResource(db, key, query('waiting'), 0)
+  assert.ok(expected && expected !== 'expired' && typeof expected.data === 'object' && 'items' in expected.data)
+  const seen = []
+  let cursor = ''
+  for (let page = 1; page <= expected.data.items.length; page++) {
+    const q = query('waiting', 'workspace=' + key + '&limit=1&page=' + page + cursor)
+    const result = await postgresResource(db, key, q, 0)
+    assert.ok(result && result !== 'expired' && typeof result.data === 'object' && 'items' in result.data)
+    seen.push(...result.data.items)
+    if (page < expected.data.items.length) {
+      assert.ok('nextCursor' in result.meta && result.meta.nextCursor)
+      cursor = '&cursor=' + result.meta.nextCursor
+    }
+  }
+  assert.deepEqual(seen, expected.data.items)
+})

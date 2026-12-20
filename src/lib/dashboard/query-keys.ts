@@ -1,5 +1,6 @@
+import type { QueryClient } from '@tanstack/react-query'
 import { queryOptions } from '@tanstack/react-query'
-import type { AgendaClient, Change, Name, Params } from './agenda-client.ts'
+import type { AgendaClient, Change, Name, Params, Meta } from './agenda-client.ts'
 
 const minute = 60_000
 const hour = 60 * minute
@@ -40,6 +41,17 @@ export function affected(change: Command): Name[] {
   return names
 }
 
+// La posición acelera la petición sin cambiar la identidad de la página en caché.
+function waitingCursor(cache: QueryClient, workspace: string | null, params: Params) {
+  const page = params.page ?? 1
+  function adjacent(number: number) {
+    const key = [workspace, 'waiting', { ...params, page: number }]
+    const state = cache.getQueryState<{ meta?: Meta; data: { pagination: { page: number } } }>(key)
+    if (!state?.isInvalidated && state?.data?.data.pagination?.page === number) return state.data.meta
+  }
+  return adjacent(page - 1)?.nextCursor ?? adjacent(page + 1)?.previousCursor
+}
+
 export function resourceOptions<K extends Name>(
   client: AgendaClient,
   key: string | null,
@@ -49,7 +61,10 @@ export function resourceOptions<K extends Name>(
   const staleTime = freshness[name]
   return queryOptions({
     queryKey: [key, name, params] as const,
-    queryFn: ({ signal }) => client.read(key, name, params, signal),
+    queryFn: ({ signal, client: cache }) => {
+      const cursor = name === 'waiting' && !client.offline ? waitingCursor(cache, key, params) : undefined
+      return client.read(key, name, params, signal, cursor)
+    },
     staleTime,
     gcTime: Math.max(staleTime, 5 * minute),
   })

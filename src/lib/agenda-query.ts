@@ -156,7 +156,7 @@ export const resourceFilters = {
   appointments: ['page', 'limit', 'group', 'desde', 'hasta', 'patient', 'specialty', 'professional', 'box', 'center'],
   appointment: [],
   events: ['page', 'limit'],
-  waiting: ['page', 'limit', 'center', 'specialty', 'patient', 'priority'],
+  waiting: ['page', 'limit', 'cursor', 'center', 'specialty', 'patient', 'priority'],
   slots: ['page', 'limit', 'desde', 'hasta', 'specialty', 'professional', 'box', 'center'],
   candidates: ['page', 'limit'],
   offers: ['search', 'page', 'limit', 'appointment', 'patient', 'reply', 'desde', 'hasta'],

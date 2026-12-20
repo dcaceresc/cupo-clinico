@@ -1,6 +1,6 @@
 import type { AgendaService } from './agenda-service.ts'
 import type { Database } from '../db/connection.ts'
-import type { ResourceQuery } from '../../src/lib/agenda-query.ts'
+import type { ReadQuery } from '../waiting-cursor.ts'
 import { postgresResource } from '../repositories/postgres-resources.ts'
 
 interface Dependencies {
@@ -10,7 +10,7 @@ interface Dependencies {
 }
 
 export function resourceReader({ database, service, now }: Dependencies) {
-  return async function read(workspace: string | null, query: ResourceQuery) {
+  return async function read(workspace: string | null, query: ReadQuery) {
     const db = database()
     for (let attempt = 0; attempt < 3; attempt++) {
       const result = await postgresResource(db, workspace, query, now())

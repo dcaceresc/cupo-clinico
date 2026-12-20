@@ -1,3 +1,4 @@
+import type { ReadQuery } from '../waiting-cursor.ts'
 import { sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { ResourceQuery } from '../../src/lib/agenda-query.ts'
@@ -68,7 +69,7 @@ function pageQuery(q: ResourceQuery, fields: SQL, source: SQL, order: SQL, total
     ), '[]'::json)) from totals)`
 }
 
-export function projection(key: string, q: ResourceQuery): SQL {
+export function projection(key: string, q: ReadQuery): SQL {
   switch (q.resource) {
     case 'appointments': {
       const source = schedule(key, q)
@@ -174,17 +175,38 @@ export function projection(key: string, q: ResourceQuery): SQL {
   }
 }
 
-function waitingQuery(key: string, q: ResourceQuery, eligible = sql.empty()) {
-  return pageQuery(
-    q,
-    sql`w.patient_id as paciente_id, p.identifier_type as tipo_identificador,
-    w.center_id as centro_id, s.name as especialidad, w.specialty_code as especialidad_codigo,
-    w.priority as prioridad, w.entered::text as fecha_ingreso`,
-    sql`from waiting_list w join patients p on p.id = w.patient_id join specialties s on s.code = w.specialty_code
-    where w.session_id = ${key} ${eligible} ${patient(sql`w.patient_id`, q)}
+function waitingQuery(key: string, q: ReadQuery, eligible = sql.empty()) {
+  const source = sql`from waiting_list w where w.session_id = ${key} ${eligible} ${patient(sql`w.patient_id`, q)}
     ${q.center ? sql`and w.center_id = ${q.center}` : sql.empty()}
-    ${q.specialty ? sql`and s.name = ${q.specialty}` : sql.empty()}
-    ${q.priority ? sql`and w.priority = ${q.priority}` : sql.empty()}`,
-    sql`w.priority, w.entered, w.patient_id, w.center_id, w.specialty_code`,
-  )
+    ${q.specialty ? sql`and w.specialty_code in (select code from specialties where name = ${q.specialty})` : sql.empty()}
+    ${q.priority ? sql`and w.priority = ${q.priority}` : sql.empty()}`
+  const order = sql`w.priority, w.entered, w.patient_id, w.center_id, w.specialty_code`
+  const reverse = sql`w.priority desc, w.entered desc, w.patient_id desc, w.center_id desc, w.specialty_code desc`
+  const offset = sql`select w.* ${source} order by ${order} limit ${q.limit}
+    offset (select least(${q.page - 1}::bigint, greatest(total - 1, 0) / ${q.limit}::int) * ${q.limit} from totals)`
+
+  // Aplicar el límite antes de resolver pacientes y especialidades, incluso en saltos directos.
+  function items(rows: SQL) {
+    return sql`(select json_agg(item) from (
+      select w.patient_id as paciente_id, p.identifier_type as tipo_identificador,
+        w.center_id as centro_id, sp.name as especialidad, w.specialty_code as especialidad_codigo,
+        w.priority as prioridad, w.entered::text as fecha_ingreso
+      from (${rows}) w join patients p on p.id = w.patient_id join specialties sp on sp.code = w.specialty_code
+      order by ${order}
+    ) item)`
+  }
+  let page = items(offset)
+  if (q.cursor) {
+    const { version, direction, values } = q.cursor
+    const previous = direction === 'previous'
+    const seek = sql`select w.* ${source} and (${order}) ${previous ? sql`<` : sql`>`} (${sql.join(
+      values.map(value => sql`${value}`),
+      sql`, `,
+    )})
+      order by ${previous ? reverse : order} limit ${q.limit}`
+    // Si otra acción cambió la sesión, resolver la página solicitada con el nuevo total.
+    page = sql`case when s.version = ${version} then ${items(seek)} else ${page} end`
+  }
+  return sql`(with totals as (select count(*)::int as total ${source})
+    select json_build_object('total',total,'items',coalesce(${page},'[]'::json)) from totals)`
 }

@@ -23,7 +23,7 @@ Medición del 20 de diciembre de 2026 en Linux x86-64, AMD Ryzen 5 5600X, Node.j
 | --- | ---: | ---: | ---: | ---: | ---: |
 | Apertura del 16/12 | 6 | 1.923 | 6 | 3,04 ms | 5,04 ms |
 | Agendadas del 17/12 | 1 | 2.256 | 1 | 1,75 ms | 1,82 ms |
-| Primera página de espera | 1 | 1.640 | 1 | 27,61 ms | 28,05 ms |
+| Primera página de espera antes de la migración `0002` | 1 | 1.640 | 1 | 27,61 ms | 28,05 ms |
 
 La apertura consulta en paralelo la sesión y el reloj, y después solicita en paralelo las citas y los catálogos de especialidades, profesionales y boxes. El 16/12 solo hay una cita agendada. Su respuesta ocupa **459 bytes**. El 17/12 permite medir una página completa. La espera es la consulta más lenta de las tres. La API devuelve siete filas con el total de 5.000.
 
@@ -34,6 +34,26 @@ Cada escenario de lectura de `pnpm benchmark:db` hace una ejecución de calentam
 La prueba de PostgreSQL cuenta las sentencias de los 15 recursos de lectura de la API v1. Con una sesión sin vencimientos, cada uno utiliza una sentencia. Los indicadores y los recordatorios antes requerían cuatro, incluidos el inicio y el cierre de la transacción. La consulta de candidatos también pasó de cuatro a una en el caso de un cupo inexistente. Para un cupo abierto, la consulta actual incorpora la selección de candidatos en la misma sentencia y devuelve la página solicitada.
 
 La medición cuenta sentencias enviadas a PostgreSQL. El motor puede consultar varias tablas para responder. Si hay vencimientos, se procesan dentro de una transacción y el servicio repite la lectura con la nueva versión.
+
+## Paginación de la lista de espera
+
+Ejecuta `pnpm benchmark:pagination` sobre `cupo_test`. El programa aplica las migraciones, prepara la demo y revierte cada muestra ficticia al terminar. Compara páginas de siete entradas sin filtros en PostgreSQL 18.7 local. Ambos recorridos usan el índice `waiting_page_idx` y calculan el total exacto en la misma sentencia. PostgreSQL limita las filas antes de consultar los datos de pacientes y especialidades.
+
+| Entradas | Página | Mediana con OFFSET (ms) | Mediana con cursor (ms) | P95 con OFFSET (ms) | P95 con cursor (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 5.000 | 1 | 1,89 | — | 3,06 | — |
+| 5.000 | 358 | 2,18 | 1,90 | 3,21 | 2,37 |
+| 5.000 | 715 | 2,80 | 1,80 | 3,99 | 2,77 |
+| 50.000 | 1 | 4,31 | — | 5,19 | — |
+| 50.000 | 3.572 | 10,63 | 4,62 | 14,36 | 6,85 |
+| 50.000 | 7.143 | 17,84 | 4,48 | 22,04 | 5,46 |
+| 100.000 | 1 | 8,01 | — | 11,20 | — |
+| 100.000 | 7.143 | 25,05 | 9,48 | 28,82 | 13,00 |
+| 100.000 | 14.286 | 41,18 | 8,67 | 56,29 | 12,90 |
+
+Tras el calentamiento se alterna el orden de ejecución de los dos métodos y se toman 31 muestras por método. Se comprueban las entradas, el orden, la página y el total. La medición incluye la validación de parámetros, la consulta y la generación de cursores. Excluye obtener la página anterior, el transporte HTTP y el renderizado. La primera página se pide sin cursor.
+
+Con 100.000 entradas, la mediana de la última página bajó un 79 %. El cursor permite continuar desde la última combinación de prioridad, fecha de ingreso, paciente, centro y especialidad. El coste del recuento exacto aún crece con la cantidad de entradas que cumplen los filtros. Estos tiempos locales no permiten predecir la latencia de Neon.
 
 ## Escrituras en PostgreSQL
 
@@ -117,6 +137,7 @@ pnpm test
 pnpm test:components
 pnpm test:db
 pnpm benchmark:db
+pnpm benchmark:pagination
 pnpm build
 pnpm run build:offline
 pnpm exec playwright install chromium --only-shell

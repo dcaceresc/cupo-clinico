@@ -397,3 +397,28 @@ test('CA1: skip short intent and data saver, cancel abandoned requests and adopt
   await expect(page.locator('#rows:not([inert]) [data-appointment]')).toHaveCount(7)
   expect(requests).toHaveLength(2)
 })
+
+test('CA1: prefetch waiting pages by cursor and reset navigation when filtering', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#rows [data-appointment]').first()).toBeVisible()
+  await page.locator('[data-view=waiting]').click()
+  const patients = page.locator('#waiting-rows strong')
+  await expect(patients).toHaveCount(7)
+  const first = await patients.allTextContents()
+  const requests: URL[] = []
+  page.on('request', request => {
+    if (request.url().includes('/waiting-list?')) requests.push(new URL(request.url()))
+  })
+  await page.locator('#waiting-next').focus()
+  await expect.poll(() => requests.length).toBe(1)
+  expect(requests[0].searchParams.get('cursor')).toBeTruthy()
+  await page.locator('#waiting-next').press('Enter')
+  await expect(page.locator('#waiting-pages-caption')).toHaveText(/^8–/)
+  await page.locator('#waiting-prev').click()
+  await expect(patients).toHaveText(first)
+  expect(requests).toHaveLength(1)
+  await page.locator('#center').selectOption('CEN-01')
+  await expect.poll(() => requests.length).toBe(2)
+  expect(requests[1].searchParams.has('cursor')).toBe(false)
+  expect(requests[1].searchParams.get('page')).toBe('1')
+})

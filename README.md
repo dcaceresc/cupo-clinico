@@ -156,6 +156,10 @@ La prioridad clínica y el desempate se mantienen. Para cada cupo se construye u
 
 La prueba CA1 de `pnpm test:db` inserta 5.000 pacientes ficticios en PostgreSQL y recorre 50 páginas de 100 entradas. Contrasta la secuencia completa con un orden independiente por prioridad, antigüedad y código de paciente. Cada prueba elimina sus propios datos al terminar.
 
+Para comparar la navegación por cursor con los saltos por número de página, ejecuta `pnpm test:db` y luego `pnpm benchmark:pagination` en `cupo_test`. Consulta [los resultados con hasta 100.000 entradas](docs/performance.md#paginación-de-la-lista-de-espera).
+
+En bases existentes, aplica la migración `0002_waiting_page` con `pnpm db:migrate` en desarrollo local o `pnpm neon:migrate` con la conexión directa de tu rama de pruebas `cupo-pr`. El índice sigue el orden clínico de la lista.
+
 ## Stack y decisiones
 
 - Astro, React, TanStack Query, Tailwind CSS 4 y TypeScript para la interfaz. La demo incluye [Montserrat](https://github.com/google/fonts/tree/main/ofl/montserrat) en WOFF2 y una selección de [Material Design Icons de Pictogrammers](https://github.com/Templarian/MaterialDesign) en SVG. Ambos recursos funcionan sin conexión. Las licencias están en `public/fonts/OFL.txt` y `public/mdi-LICENSE.txt`. El complemento de Tailwind para Vite genera los estilos locales para ambos temas. Una API Node.js en el mismo proyecto aplica las reglas y persiste el estado. Cada sesión tiene su propia agenda ficticia. El perfil Secretaria gestiona las citas y ofertas. Jefa tiene acceso de consulta en la interfaz.
