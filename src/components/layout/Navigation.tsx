@@ -1,3 +1,5 @@
+import { useContext } from 'react'
+import { DashboardContext } from '../../hooks/useResource.ts'
 import { Icon } from '../ui/Icon.tsx'
 
 const sections = [
@@ -27,6 +29,7 @@ const sections = [
 export type Section = (typeof sections)[number][0]
 
 export function Navigation({ active, onSelect }: { active: Section; onSelect: (section: Section) => void }) {
+  const controller = useContext(DashboardContext)
   return (
     <nav className="app-nav" aria-label="Secciones">
       <div className="page-width">
@@ -34,6 +37,7 @@ export function Navigation({ active, onSelect }: { active: Section; onSelect: (s
           <button
             type="button"
             key={name}
+            {...(name === 'waiting' && active !== name && controller?.intent('waiting'))}
             data-view={name}
             hidden={(active === 'report') !== (name === 'report')}
             aria-current={name === active ? 'page' : undefined}

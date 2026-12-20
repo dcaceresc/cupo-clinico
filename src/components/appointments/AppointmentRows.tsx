@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import type { DashboardController } from '../../lib/dashboard/controller.ts'
+import { pageSize } from '../../lib/dashboard/elements.ts'
 import type { AgendaRow } from '../../lib/dashboard/agenda-client.ts'
 import type { Status } from '../../lib/agenda-types.ts'
 import { statusLabels } from '../../lib/agenda.ts'
@@ -17,20 +18,10 @@ export function StatusPill({ status }: { status: Status }) {
 interface Props {
   rows: AgendaRow[]
   onDetail: (id: string) => void
-  onIntent?: (id: string) => void
+  intent?: DashboardController['intent']
 }
 
-export function AppointmentRows({ rows, onDetail, onIntent }: Props) {
-  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  function stop() {
-    clearTimeout(timer.current)
-  }
-  useEffect(() => stop, [rows, onIntent])
-  function anticipate(id: string) {
-    stop()
-    if (onIntent) timer.current = setTimeout(() => onIntent(id), 100)
-  }
-
+export function AppointmentRows({ rows, onDetail, intent }: Props) {
   if (!rows.length)
     return (
       <tr>
@@ -66,14 +57,8 @@ export function AppointmentRows({ rows, onDetail, onIntent }: Props) {
           aria-haspopup="dialog"
           data-appointment={row.cita_id}
           aria-label={'Ver detalle de la cita ' + row.cita_id}
-          onPointerEnter={() => anticipate(row.cita_id)}
-          onPointerLeave={stop}
-          onFocus={() => anticipate(row.cita_id)}
-          onBlur={stop}
-          onClick={() => {
-            stop()
-            onDetail(row.cita_id)
-          }}
+          {...intent?.(['events', { id: row.cita_id, page: 1, limit: pageSize }])}
+          onClick={() => onDetail(row.cita_id)}
         />
       </td>
     </tr>

@@ -16,7 +16,8 @@ import AppointmentDetail from './appointments/AppointmentDetail.tsx'
 import OfferDialog from './offers/OfferDialog.tsx'
 
 const WaitingList = lazy(() => import('./waiting-list/WaitingList.tsx'))
-const Reports = lazy(() => import('./reports/Reports.tsx'))
+const loadReports = () => import('./reports/Reports.tsx')
+const Reports = lazy(loadReports)
 const ClockDialog = lazy(() => import('./simulation/ClockDialog.tsx'))
 
 export default function Dashboard({ days }: { days: string[] }) {
@@ -63,6 +64,7 @@ export default function Dashboard({ days }: { days: string[] }) {
   }
 
   function navigate(section: Section) {
+    controller.cancelPrefetch()
     setNotice(undefined)
     if (!visited.includes(section)) setVisited(previous => [...previous, section])
     setActive(section)
@@ -112,6 +114,7 @@ export default function Dashboard({ days }: { days: string[] }) {
           manager={manager}
           busy={busy}
           ready={Boolean(clock)}
+          profileIntent={!manager && !visited.includes('report') ? controller.intent(loadReports) : undefined}
           onProfile={isManager => navigate(isManager ? 'report' : 'agenda')}
           onClock={() => setClockOpen(true)}
           onReset={async () => {

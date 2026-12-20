@@ -46,6 +46,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
   if (filters.day !== day) setFilters({ ...filters, day, page: 1 })
 
   function refresh(changes: Partial<typeof filters>) {
+    controller.cancelPrefetch()
     if (changes.day) controller.selectDay(changes.day)
     setFilters({ ...filters, page: 1, ...changes })
   }
@@ -59,6 +60,10 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
     desde: selected,
     hasta: selected,
     limit: pageSize,
+  }
+  function dayIntent(day: string) {
+    if (!day || typing) return
+    return controller.intent(['appointments', { ...pageParams, desde: day, hasta: day, page: 1 }])
   }
   const query = useResource('appointments', pageParams, !slots && !typing && selected === day)
   function openDetail(id: string) {
@@ -98,6 +103,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
               Día de la agenda
             </label>
             <IconButton
+              {...dayIntent(days[index - 1])}
               id="previous-day"
               action="previous"
               label="Día anterior"
@@ -117,6 +123,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
               }}
             />
             <IconButton
+              {...dayIntent(days[index + 1])}
               id="next-day"
               action="next"
               label="Día siguiente"
@@ -171,6 +178,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
             ))}
             <button
               type="button"
+              {...(!slots && count > 0 && controller.intent(['slots', { page: 1, limit: pageSize }]))}
               id="slots-tab"
               aria-pressed={slots}
               aria-controls="available-slots"
@@ -201,9 +209,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
               <tbody id="rows" inert={loading} aria-busy={loading || undefined}>
                 {loading && skeleton
                   ? Array.from({ length: pageSize }, (_, i) => <AgendaSkeleton key={i} />)
-                  : view && (
-                      <AppointmentRows rows={view.items} onDetail={openDetail} onIntent={controller.prefetchHistory} />
-                    )}
+                  : view && <AppointmentRows rows={view.items} onDetail={openDetail} intent={controller.intent} />}
               </tbody>
             </table>
           </div>
@@ -213,6 +219,7 @@ export const Agenda = memo(function Agenda({ days, controller, snapshot, onOffer
             total={view?.pagination.total ?? 0}
             empty="0 citas"
             busy={loading || unavailable}
+            onIntent={page => controller.intent(['appointments', { ...pageParams, page }])}
             onChange={page => refresh({ page })}
             caption={loading ? 'Cargando citas…' : unavailable ? 'Agenda no disponible' : undefined}
           />

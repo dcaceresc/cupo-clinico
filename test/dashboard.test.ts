@@ -3,7 +3,8 @@ import test from 'node:test'
 import { setImmediate } from 'node:timers/promises'
 import { QueryObserver } from '@tanstack/react-query'
 import { createAgendaClient } from '../src/lib/dashboard/agenda-client.ts'
-import { affected, createDashboard, resourceOptions } from '../src/lib/dashboard/controller.ts'
+import { createDashboard } from '../src/lib/dashboard/controller.ts'
+import { affected, resourceOptions } from '../src/lib/dashboard/query-keys.ts'
 import { reference } from '../src/lib/simulation-time.ts'
 
 const client = createAgendaClient()

@@ -21,7 +21,7 @@ export function useDashboard(onTick: () => void) {
     // Al volver a una pestaña suelen llegar juntos focus y visibilitychange.
     let timer: ReturnType<typeof setTimeout> | undefined
     function resume() {
-      if (document.hidden) return
+      if (document.hidden) return controller.cancelPrefetch()
       clearTimeout(timer)
       timer = setTimeout(() => {
         const current = controller.get()

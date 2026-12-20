@@ -27,11 +27,16 @@ export function useDebounced(value: string) {
 }
 
 export function usePage<K extends 'waiting' | 'reminders' | 'offers' | 'slots' | 'events'>(name: K, params: Params) {
+  const controller = useContext(DashboardContext)!
   const [page, setPage] = useState(1)
   const input = params.patient ?? params.search ?? ''
   const search = useDebounced(input)
   const query = useResource(name, { ...params, page, limit: pageSize }, search === input)
   const pagination = query.data?.pagination
+  const { center, patient } = params
+  useEffect(() => {
+    if (name === 'waiting') controller.rememberWaiting({ center, patient, page, limit: pageSize })
+  }, [controller, name, center, patient, page])
   return {
     query,
     reset: () => setPage(1),
@@ -39,6 +44,7 @@ export function usePage<K extends 'waiting' | 'reminders' | 'offers' | 'slots' |
       page: pagination?.page ?? page,
       total: pagination?.total ?? 0,
       onChange: setPage,
+      onIntent: (next: number) => controller.intent([name, { ...params, page: next, limit: pageSize }]),
       busy: query.isPending,
     },
   }

@@ -317,3 +317,83 @@ test('R1: reuse the visible template when the first confirmation creates a sessi
   await expect(page.locator('#rows [data-appointment]')).toHaveCount(0)
   expect(requests).toEqual(['/api/v1/appointments/CIT-0054/confirm'])
 })
+
+test('CA1: reuse day, page, waiting and report preloads on navigation', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#rows [data-appointment]')).toHaveCount(1)
+  const reads: string[] = []
+  page.on('request', request => {
+    const path = new URL(request.url()).pathname
+    if (path.startsWith('/api/v1/') || path.includes('/Reports.')) reads.push(path)
+  })
+  const day = page.locator('#next-day')
+  const next = page.locator('#next')
+  const list = page.locator('[data-view=waiting]')
+  const rows = page.locator('#rows:not([inert]) [data-appointment]')
+  const first = page.waitForResponse(response => response.url().includes('/appointments?'))
+  await day.hover()
+  await first
+  await expect(rows).toHaveCount(1)
+  await day.click()
+  await expect(rows).toHaveCount(7)
+  const second = page.waitForResponse(
+    response => response.url().includes('/appointments?') && response.url().includes('page=2'),
+  )
+  await next.focus()
+  await second
+  await next.press('Enter')
+  await expect(page.locator('#pages-caption')).toHaveText(/^8–/)
+  expect(reads.splice(0)).toEqual(['/api/v1/appointments', '/api/v1/appointments'])
+  const waiting = page.waitForResponse(response => response.url().includes('/waiting-list?'))
+  const centers = page.waitForResponse(response => response.url().includes('/catalogs/centers?'))
+  await list.hover()
+  await Promise.all([waiting, centers])
+  await list.click()
+  await expect(page.locator('#waiting-rows tr strong')).toHaveCount(7)
+  expect(reads.splice(0).sort()).toEqual(['/api/v1/catalogs/centers', '/api/v1/waiting-list'])
+  const reports = page.waitForResponse(response => response.url().includes('/Reports.'))
+  await page.locator('#profile').focus()
+  await reports
+  expect(reads).toHaveLength(1)
+  await page.locator('#profile').selectOption('jefa')
+  await expect(page.locator('#report-metrics strong')).toHaveCount(6)
+  expect(reads.filter(path => path.includes('/Reports.'))).toHaveLength(1)
+})
+
+test('CA1: skip short intent and data saver, cancel abandoned requests and adopt in-flight reads', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.locator('#rows [data-appointment]')).toHaveCount(1)
+  const next = page.locator('#next-day')
+  const requests: string[] = []
+  page.on('request', request => {
+    if (request.url().includes('/appointments?')) requests.push(request.url())
+  })
+  await next.focus()
+  await next.blur()
+  await page.waitForTimeout(200)
+  expect(requests).toHaveLength(0)
+  await page.evaluate(() =>
+    Object.defineProperty(navigator, 'connection', { configurable: true, value: { saveData: true } }),
+  )
+  await next.focus()
+  await page.waitForTimeout(200)
+  expect(requests).toHaveLength(0)
+  await next.blur()
+  await page.evaluate(() => Reflect.deleteProperty(navigator, 'connection'))
+  const gate = Promise.withResolvers<void>()
+  await page.route('**/api/v1/appointments?*', async route => {
+    await gate.promise
+    await route.continue()
+  })
+  const aborted = page.waitForEvent('requestfailed', request => request.url().includes('/appointments?'))
+  await next.focus()
+  await expect.poll(() => requests.length).toBe(1)
+  await next.blur()
+  await aborted
+  await next.hover()
+  await expect.poll(() => requests.length).toBe(2)
+  await next.click()
+  gate.resolve()
+  await expect(page.locator('#rows:not([inert]) [data-appointment]')).toHaveCount(7)
+  expect(requests).toHaveLength(2)
+})

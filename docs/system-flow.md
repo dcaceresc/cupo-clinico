@@ -26,7 +26,9 @@ flowchart LR
 | Parte | Responsabilidad | Código |
 | --- | --- | --- |
 | Pantalla | Muestra agenda, espera, ofertas e informes. Recoge las acciones del usuario | [Dashboard](../src/components/Dashboard.tsx) |
-| Controlador | Conserva sesión, versión y reloj. Decide qué datos volver a pedir | [controller.ts](../src/lib/dashboard/controller.ts) |
+| Controlador | Mantiene el estado compartido y una única caché. Coordina los cambios de sesión y reloj | [controller.ts](../src/lib/dashboard/controller.ts), [synchronization.ts](../src/lib/dashboard/synchronization.ts) |
+| Consultas | Define claves, vigencia y recursos afectados. Anticipa lecturas de navegación | [query-keys.ts](../src/lib/dashboard/query-keys.ts), [prefetch.ts](../src/lib/dashboard/prefetch.ts) |
+| Escrituras del navegador | Envía el cambio, gestiona conflictos y aplica la respuesta confirmada a la caché | [mutations.ts](../src/lib/dashboard/mutations.ts), [cache-updates.ts](../src/lib/dashboard/cache-updates.ts) |
 | Cliente | Construye URL, parámetros y cuerpos JSON. Elige HTTP o modo local | [agenda-client.ts](../src/lib/dashboard/agenda-client.ts) |
 | API | Valida sesión, método, parámetros y cuerpo. Devuelve JSON | [Middleware](../src/middleware.ts), [lecturas](../server/api/resources.ts), [escrituras](../server/api/mutations.ts) |
 | Servicios | Coordinan consultas, cierres automáticos, reglas y persistencia | [Lectura](../server/services/resource-service.ts), [agenda](../server/services/postgres-agenda.ts) |
@@ -57,11 +59,25 @@ El servidor valida los filtros y aplica el rango de fechas, grupo y paginación 
 
 Al cambiar un filtro se vuelve a la primera página. Para buscar un paciente se normaliza su código y se esperan 200 ms mientras se escribe. TanStack Query identifica cada consulta por sesión, recurso y parámetros. Si tiene una respuesta vigente, puede reutilizarla.
 
+### Precarga al navegar
+
+Tras 150 ms de puntero o foco de teclado en un control habilitado, el navegador puede anticipar hasta dos operaciones simultáneas.
+
+| Control | Qué se anticipa |
+| --- | --- |
+| Día anterior o siguiente | Primera página del día con el grupo y los filtros actuales |
+| Paginación | Página contigua con los mismos parámetros de búsqueda |
+| Lista de espera | Página y filtros de la última visita en esa sesión, o primera página, y catálogo de centros |
+| Cupos disponibles | Primera página de cupos con las ofertas pendientes |
+| Selector de perfil | Módulo JavaScript de informes antes de la primera visita a jefatura |
+
+El clic reutiliza la misma clave aunque la petición siga en curso. Al salir del control se cancela la lectura anticipada si sigue sin usarse. Una descarga de JavaScript ya iniciada puede terminar. Se omite la precarga en la demo local, sin conexión, con ahorro de datos, durante una escritura y con la pestaña oculta. Ninguna interacción de precarga envía formularios ni solicita mutaciones.
+
 ## 3. Abrir una cita
 
 Seguiremos la cita ficticia **CIT-0053**, del 17 de diciembre. Los ejemplos usan un UUID y una hora de servidor de ejemplo. La confirmación y la cancelación se reprodujeron con el servicio de agenda en memoria y los datos de la demo.
 
-[AppointmentDetail](../src/components/appointments/AppointmentDetail.tsx) utiliza dos recursos. Si la página visible corresponde a la versión actual y no se ha invalidado, React muestra la ficha desde la fila y solo pide el historial que falte. Las acciones esperan al historial para comprobar sus límites horarios. En línea, mantener el cursor o el foco sobre el botón de detalle durante 100 ms adelanta la primera página del historial. El navegador omite la precarga si detecta ahorro de datos o si la pestaña está oculta y limita estas lecturas a dos simultáneas. Si falta la ficha se consulta por ID. Cada lectura requiere una sentencia SQL cuando no hay vencimientos pendientes.
+[AppointmentDetail](../src/components/appointments/AppointmentDetail.tsx) utiliza dos recursos. Si la página visible corresponde a la versión actual y no se ha invalidado, React muestra la ficha desde la fila y solo pide el historial que falte. Las acciones esperan al historial para comprobar sus límites horarios. En línea, mantener el cursor o el foco sobre el botón de detalle durante 150 ms adelanta la primera página del historial. El navegador omite la precarga si detecta ahorro de datos o si la pestaña está oculta y limita estas lecturas a dos simultáneas. Si falta la ficha se consulta por ID. Cada lectura requiere una sentencia SQL cuando no hay vencimientos pendientes.
 
 ```http
 GET /api/v1/appointments/CIT-0053
